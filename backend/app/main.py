@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 
 from app.api.assets import router as assets_router
@@ -16,6 +18,21 @@ settings = get_settings()
 
 configure_logging()
 configure_tracing()
+
+# Phase 24, Task 24.3: no Alembic/migration tool is an authorized V1
+# technology, and no seed/migration step exists elsewhere - a fresh
+# Docker Compose Postgres container has no tables at all otherwise.
+# Guarded behind an explicit, off-by-default env var (Docker Compose
+# sets it for the backend service only) so this NEVER runs during
+# `pytest` or local dev against an already-migrated database - every
+# test imports this module, and an unguarded call here would attempt a
+# real Postgres connection on every test collection.
+if os.getenv("CREATE_TABLES_ON_STARTUP", "false").lower() == "true":
+    import app.db.models  # noqa: F401 - import registers every ORM entity on Base.metadata
+    from app.db.base import Base
+    from app.db.session import engine
+
+    Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title=settings.app_name)
 app.add_middleware(ObservabilityMiddleware)

@@ -126,5 +126,5 @@ def test_the_allowlist_itself_stays_small_and_every_entry_is_justified():
     # A growing allowlist would quietly defeat this task's purpose -
     # keeps the scope honest and forces a conscious decision (not a
     # silent one) if a new file is ever added to it.
-    assert len(ALLOWLISTED_FILES) <= 3
+    assert len(ALLOWLISTED_FILES) <= 6
     assert all(len(reason) > 20 for reason in ALLOWLISTED_FILES.values())

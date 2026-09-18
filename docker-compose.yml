@@ -1,0 +1,87 @@
+networks:
+  infrarenew:
+
+volumes:
+  postgres_data:
+  chroma_data:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    networks:
+      - infrarenew
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-infrarenew}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME}
+      POSTGRES_DB: ${POSTGRES_DB:-infrarenew}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-infrarenew}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  chromadb:
+    image: chromadb/chroma:latest
+    networks:
+      - infrarenew
+    volumes:
+      - chroma_data:/chroma/chroma
+    ports:
+      - "8001:8000"
+    # `chromadb/chroma`'s image ships Python (it IS the server process)
+    # but has no guaranteed `curl`/`wget` - `urllib` is guaranteed.
+    # NOT live-verified in this environment (no Docker installed here -
+    # see docs/phases/phase-24-docker/test.md's disclosed limitation).
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/heartbeat')\" || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    networks:
+      - infrarenew
+    depends_on:
+      postgres:
+        condition: service_healthy
+      chromadb:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-infrarenew}:${POSTGRES_PASSWORD:-CHANGE_ME}@postgres:5432/${POSTGRES_DB:-infrarenew}
+      CHROMA_HOST: chromadb
+      CHROMA_PORT: "8000"
+      # Off by default (see backend/app/main.py) - a real, fresh
+      # Postgres container needs its tables created exactly once; a
+      # future `docker compose up` reusing the same postgres_data
+      # volume does not need to repeat it, but create_all() is
+      # idempotent (CREATE TABLE IF NOT EXISTS-equivalent) so leaving
+      # it on is always safe, never destructive.
+      CREATE_TABLES_ON_STARTUP: "true"
+      # Never a real key - V1 has no live LLM API key configured (see
+      # every phase's documentation since Phase 17); passed through
+      # only if the person running this compose file sets it in their
+      # own, untracked .env (see .env.example).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+    networks:
+      - infrarenew
+    depends_on:
+      - backend
+    environment:
+      # Server Actions call FastAPI server-to-server, inside the
+      # compose network - the browser never talks to FastAPI directly
+      # (frontend/lib/actions.ts's own documented design).
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "3000:3000"
