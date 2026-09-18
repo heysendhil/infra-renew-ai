@@ -1,52 +1,82 @@
 # Phase 10 — Vendor Intelligence
 
-_Status: **Planned**_
+_Status: **COMPLETE (with the same documented LLM-execution limitation as Phases 6-9, plus documented data-availability gaps)**_
 
 ## Purpose
 
-Phase 10 (Vendor Intelligence) is defined in `INFRARENEW_AI_CLAUDE_CODE_TASKS.md` under "# Phase 10 — Vendor Intelligence". Its tasks, as written in the master file, are:
+Phase 10 is defined in `INFRARENEW_AI_CLAUDE_CODE_TASKS.md`:
 
-- **Task 10.1 — Vendor Tool.** Implement get_vendor(), get_vendor_lifecycle(), get_eol(), get_eos(), get_upgrade_options().
+- **Task 10.1 — Vendor Tool.** Implement: `get_vendor()`, `get_vendor_lifecycle()`, `get_eol()`, `get_eos()`, `get_upgrade_options()`.
 - **Task 10.2 — Vendor Intelligence Agent.** Analyze lifecycle and support implications.
 
-**PLANNED — NOT YET IMPLEMENTED**. Nothing in this phase has been built. This document is a forward-looking plan derived only from the master task file and the existing architecture documents (`docs/architecture.md`, `docs/agents.md`, `docs/data-architecture.md`, `docs/security-architecture.md`, `docs/human-in-the-loop.md`) — it is not a description of working code.
+Both implemented.
 
-## Business Context
+## A Real Dependency Gap, Handled Exactly as Instructed — No Vendor Model, No Lifecycle Dataset
 
-This phase serves InfraRenew AI's overall goal: evidence-based, human-approved infrastructure renewal recommendations (see `docs/human-in-the-loop.md`). It sits at position 10 in the master file's phase sequence and depends on every phase before it being complete and approved.
+**This is the most important fact about this phase.** Vendor is **not** a separate ORM entity in this repository — it is a plain string (`Asset.vendor` / `Contract.vendor_name`). Master Task 2.3 ("Vendor model") and Task 3.4 ("Vendor lifecycle" — simulated EOL, EOS, support availability, upgrade-path data) were never implemented — both already documented as gaps in Phase 2's and Phase 3's own documentation.
 
-## What This Phase Builds
+Per this session's explicit instruction — *"Do NOT invent a Vendor model unless the Phase 10 master task explicitly requires one"* (it does not) — **no Vendor model was created.** Instead, each of the five capabilities was evaluated individually against what real data actually exists, rather than treating the whole Tool as one binary "possible/impossible":
 
-**PLANNED — NOT YET IMPLEMENTED**. Per the master file, this phase is expected to build exactly what the task list above describes — nothing more, nothing invented beyond it.
+| Capability | What's real | Implementation |
+|---|---|---|
+| `get_vendor()` | `Asset.vendor`/`Contract.vendor_name` rows | **Fully implemented** — aggregates real asset/contract counts and categories per vendor name |
+| `get_eos()` | `Asset.support_end_date` (a real column) and `LifecycleStatus.END_OF_SUPPORT` (a real enum value) | **Fully implemented** — both the boolean flag and the actual date are real |
+| `get_eol()` | `LifecycleStatus.END_OF_LIFE` (a real enum value) — but **no `eol_date` column exists anywhere** | **Partially implemented** — `is_end_of_life` is a real fact; `eol_date` is always explicitly reported as unavailable, never fabricated |
+| `get_vendor_lifecycle()` | `Asset.lifecycle_status` values, aggregated per vendor | **Implemented as a real, derived breakdown** (e.g. `{"active": 2, "end_of_support": 1}`) — not the EOL/EOS/support-availability/upgrade-path dataset Task 3.4 would have provided, since that dataset doesn't exist |
+| `get_upgrade_options()` | Nothing — no field in the schema represents upgrade paths at all | **Always reports evidence unavailable**, honestly, for every asset — never a fabricated suggestion |
 
-## Why It Matters
+## Architecture (as built)
 
-**PLANNED — NOT YET IMPLEMENTED**. Per the master file's framing, this phase is a prerequisite for later phases in the sequence (e.g. Crew/Flow assembly in Phases 16-17, or the FastAPI/dashboard integration in Phases 18-19) that depend on it.
+```
+crewai.Task (build_vendor_intelligence_task)
+        ↓ agent=
+crewai.Agent (build_vendor_intelligence_agent) — tools=[VendorTool]
+        ↓
+VendorTool._run() → SQLAlchemy → Asset/Contract ORM (filtered by vendor name string)
+```
 
-## Architecture Context
+## Design Decision — Vendor-wide vs. Asset-level Operations
 
-See `docs/architecture.md` for the overall system architecture (User → Next.js → FastAPI → CrewAI Flow → Crew → Agents → Tools → PostgreSQL/ChromaDB → Evidence Validation → Human Approval → Final Report) and `docs/agents.md` for the planned agent catalog, where relevant to this phase.
+`get_vendor()`/`get_vendor_lifecycle()` accept a `vendor_name` (aggregating across all of that vendor's assets/contracts); `get_eol()`/`get_eos()`/`get_upgrade_options()` accept an `asset_id` (a specific piece of equipment's lifecycle is what EOL/EOS/upgrade questions are normally asked about, not a vendor as a whole). This split is not stated in the master file's one-line function names — it is documented here as an explicit implementation design decision.
 
-## Key Concepts
+## Consistency With Existing Architecture Documentation
 
-Per `CLAUDE.md`'s Global Safety Rules, which apply to every phase: evidence over assumptions; deterministic tools for deterministic calculations; the LLM only where reasoning/generation is genuinely useful; no hallucinated infrastructure data; no autonomous production/commercial actions; small, testable components.
+`docs/agents.md`'s pre-existing Phase 10 catalog row already named this agent's role **"Vendor Lifecycle Analyst"** — the implementation here uses that exact role, confirmed by a dedicated test (`test_role_matches_docs_agents_md_catalog_entry`), rather than inventing a different name.
 
-## Learning Objectives
+## Actual Files Created
 
-**PLANNED — NOT YET IMPLEMENTED**. Understand what the master file requires before implementation begins, so the eventual build can be checked against this plan.
+- `backend/app/tools/vendor_tool.py`
+- `backend/app/agents/vendor_intelligence_agent.py`
+- `backend/tests/test_vendor_tool.py`
+- `backend/tests/test_vendor_intelligence_agent.py`
+- `backend/tests/test_vendor_evaluation_scenarios.py`
+
+No existing file was modified. No new database table or column was added; no Vendor model was created.
+
+## Known Limitation — Live LLM Agent Execution Was Not Tested (unchanged from Phases 6-9)
+
+Same as before: no LLM API key configured, `crew.kickoff()` was not run.
+
+## Evaluation — What Was Actually Tested
+
+The master file defines no separate "Task 10.3 evaluation" for this phase (unlike Phase 9's Task 9.3) — Phase 10 has only Tasks 10.1 and 10.2. Per this session's general "test all Phase 10 requirements" instruction, `test_vendor_evaluation_scenarios.py` still exercises `VendorTool` thoroughly (10 scenarios): known vendor with multiple asset categories, unknown vendor, an asset already at end-of-life (real flag, no fabricated date), an asset at end-of-support with a real date, an active asset correctly reporting neither, upgrade options never fabricated even for an EOL asset, missing asset across all asset-level operations, a mixed lifecycle-status breakdown across one vendor's assets, an invalid asset ID, and deterministic repeated aggregation.
+
+## Security — Reviewed for This Phase's Actual Scope
+
+Same guarantees as Phases 5-9: ORM-only queries (`Asset.vendor ==`/`Contract.vendor_name ==`, both parameterized), no raw SQL, no HTTP import.
 
 ## Scope
 
-Exactly the task(s) listed above, as written in the master file. No additional tasks, phases, or functionality.
+Exactly Tasks 10.1 and 10.2, as implemented.
 
-## Out of Scope
+## Out of Scope (confirmed not implemented in this phase)
 
-Any phase numbered higher than 10, and any functionality not explicitly listed in this phase's tasks above.
+RAG Knowledge Base (Phase 11), any Vendor ORM model or vendor lifecycle dataset (explicitly not added, per this phase's instructions), the Crew (Phase 16), the Flow (Phase 17), any Vendor API endpoints.
 
 ## Dependencies
 
-Phase 9 (Capacity & Utilization) and all phases before it must be complete and approved first.
+Phase 2 (`Asset`/`Contract` ORM models) — satisfied, unchanged. Phase 5-9's Tool/Agent pattern — reused as the architectural template.
 
 ## Future Considerations
 
-**PLANNED — NOT YET IMPLEMENTED**. No implementation exists to evaluate for future considerations yet.
+If a future phase is explicitly authorized to implement Master Task 2.3 (Vendor model) and/or Task 3.4 (vendor lifecycle dataset), `get_vendor_lifecycle()`, `get_eol()`, and `get_upgrade_options()` should be revisited to query that real data instead of deriving from `Asset.lifecycle_status` or reporting unavailable.
