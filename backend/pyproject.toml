@@ -11,6 +11,7 @@ dependencies = [
     "psycopg[binary]",
     "crewai",
     "pdfplumber",
+    "chromadb",
 ]
 
 [project.optional-dependencies]
