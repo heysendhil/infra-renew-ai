@@ -1,5 +1,8 @@
 """Tests for the Renewal API (Task 18.1):
 GET /renewals/upcoming, POST /renewals/investigate, GET /investigations/{job_id}.
+Also covers GET /investigations?asset_id= (Phase 19's documented,
+required-now addition - not one of Task 18.1's originally-named 8
+endpoints).
 
 POST /renewals/investigate runs InfraRenewFlow as a FastAPI
 BackgroundTask. Starlette's TestClient executes background tasks
@@ -229,3 +232,50 @@ def test_wrong_resource_relationship_asset_id_used_as_job_id_returns_404(
 
     response = client.get(f"/investigations/{asset.id}")
     assert response.status_code == 404
+
+
+# --- GET /investigations?asset_id= ---------------------------------------------
+
+
+def test_list_investigations_by_asset_returns_matching_jobs_most_recent_first(
+    client: TestClient, db_session: Session
+):
+    asset = make_asset()
+    other_asset = make_asset(name="Other Asset")
+    db_session.add_all([asset, other_asset])
+    db_session.commit()
+    # Captured up front as plain strings - InfraRenewFlow's internal
+    # Tool session lifecycle closes (and thereby detaches) the shared
+    # db_session between investigate calls, so ORM attribute access
+    # must happen before any investigate call, not interleaved with it.
+    asset_id = str(asset.id)
+    other_asset_id = str(other_asset.id)
+
+    first_job_id = client.post("/renewals/investigate", json={"asset_id": asset_id}).json()["job_id"]
+    second_job_id = client.post("/renewals/investigate", json={"asset_id": asset_id}).json()["job_id"]
+    client.post("/renewals/investigate", json={"asset_id": other_asset_id})
+
+    response = client.get("/investigations", params={"asset_id": asset_id})
+
+    assert response.status_code == 200
+    job_ids = [j["job_id"] for j in response.json()]
+    assert set(job_ids) == {first_job_id, second_job_id}
+    assert all(j["asset_id"] == asset_id for j in response.json())
+
+
+def test_list_investigations_by_asset_with_no_investigations_returns_empty_list(
+    client: TestClient, db_session: Session
+):
+    asset = make_asset()
+    db_session.add(asset)
+    db_session.commit()
+
+    response = client.get("/investigations", params={"asset_id": str(asset.id)})
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_list_investigations_requires_asset_id_query_param(client: TestClient, db_session: Session):
+    response = client.get("/investigations")
+    assert response.status_code == 422

@@ -118,6 +118,29 @@ def start_investigation(
     return InvestigationAccepted(job_id=job.job_id, status=job.status)
 
 
+@router.get("/investigations", response_model=list[InvestigationStatusResponse])
+def list_investigations(
+    asset_id: uuid.UUID = Query(...),
+    job_store: InvestigationJobStore = Depends(get_job_store),
+) -> list[InvestigationStatusResponse]:
+    # Not one of Task 18.1's originally-named 8 endpoints - added in
+    # Phase 19 as a documented, required-now dependency so the Asset
+    # Detail/Investigation pages can find an asset's past
+    # investigations without already knowing a job_id.
+    return [
+        InvestigationStatusResponse(
+            job_id=job.job_id,
+            status=job.status,
+            asset_id=job.asset_id,
+            created_at=job.created_at,
+            completed_at=job.completed_at,
+            result=job.result,
+            error=job.error,
+        )
+        for job in job_store.list_by_asset(asset_id)
+    ]
+
+
 @router.get("/investigations/{job_id}", response_model=InvestigationStatusResponse)
 def get_investigation(
     job_id: uuid.UUID,

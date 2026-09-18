@@ -64,6 +64,14 @@ class InvestigationJobStore:
         with self._lock:
             return self._jobs.get(job_id)
 
+    def list_by_asset(self, asset_id: uuid.UUID) -> list[InvestigationJob]:
+        """Most-recent-first, per `created_at` - used by Phase 19's Asset
+        Detail / Investigation pages to find an asset's past investigations
+        without requiring the caller to already know a job_id."""
+        with self._lock:
+            matches = [job for job in self._jobs.values() if job.asset_id == asset_id]
+        return sorted(matches, key=lambda job: job.created_at, reverse=True)
+
     def mark_running(self, job_id: uuid.UUID) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
