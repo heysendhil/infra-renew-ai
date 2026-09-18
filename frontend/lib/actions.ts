@@ -11,6 +11,17 @@ import { revalidatePath } from "next/cache";
 import { BACKEND_URL } from "./api";
 import type { ApprovalActionResponse, InvestigationAccepted, InvestigationStatus } from "./types";
 
+// Phase 23, Task 23.4: the backend's write/action endpoints now require
+// an `X-User-Role` header (app/security/authorization.py). V1 has no
+// login/session/role-selection UI (out of scope per CLAUDE.md - real
+// RBAC/OIDC is V1.5), so every server-initiated mutation from this
+// single-user demo app sends the highest-privilege role - identical to
+// what every pre-existing backend test does by default
+// (tests/conftest.py's AUTHORIZED_ROLE_HEADERS). This is a documented
+// limitation, not a real per-user authorization decision - see
+// docs/phases/phase-23-security-ai-safety/understanding.md.
+const ACTION_HEADERS = { "Content-Type": "application/json", "X-User-Role": "approver" } as const;
+
 export interface StartInvestigationResult {
   ok: boolean;
   jobId?: string;
@@ -20,7 +31,7 @@ export interface StartInvestigationResult {
 export async function startInvestigation(assetId: string): Promise<StartInvestigationResult> {
   const response = await fetch(new URL("/renewals/investigate", BACKEND_URL), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: ACTION_HEADERS,
     body: JSON.stringify({ asset_id: assetId }),
     cache: "no-store",
   });
@@ -49,7 +60,7 @@ async function recordApprovalAction(
 ): Promise<ApprovalResult> {
   const response = await fetch(new URL(`/recommendations/${recommendationId}/${action}`, BACKEND_URL), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: ACTION_HEADERS,
     body: JSON.stringify({ actor, comment }),
     cache: "no-store",
   });

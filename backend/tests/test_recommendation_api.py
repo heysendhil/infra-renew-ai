@@ -24,6 +24,7 @@ from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
 from app.rag.ingestion import ingest_knowledge_directory
 from app.services.investigation_store import ApprovalStore, InvestigationJobStore
 from app.tools.rag_tool import RAGTool
+from conftest import AUTHORIZED_ROLE_HEADERS
 
 # Phase 22, Task 22.1: module-level test-category marker(s), one of
 # unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
@@ -68,7 +69,7 @@ def client(db_session: Session, populated_rag_tool: RAGTool) -> TestClient:
     app.dependency_overrides[get_job_store] = lambda: job_store
     app.dependency_overrides[get_approval_store] = lambda: approval_store
     try:
-        yield TestClient(app)
+        yield TestClient(app, headers=AUTHORIZED_ROLE_HEADERS)
     finally:
         for dep in (get_db, get_session_factory, get_rag_tool, get_job_store, get_approval_store):
             app.dependency_overrides.pop(dep, None)
@@ -97,7 +98,7 @@ def test_approve_completed_recommendation_succeeds(client: TestClient, completed
 
 
 def test_reject_completed_recommendation_succeeds(client: TestClient, completed_investigation_job_id: str):
-    response = client.post(f"/recommendations/{completed_investigation_job_id}/reject", json={})
+    response = client.post(f"/recommendations/{completed_investigation_job_id}/reject", json={"actor": "test-user"})
 
     assert response.status_code == 200
     body = response.json()
@@ -108,33 +109,33 @@ def test_reject_completed_recommendation_succeeds(client: TestClient, completed_
 def test_approve_already_approved_recommendation_returns_409(
     client: TestClient, completed_investigation_job_id: str
 ):
-    client.post(f"/recommendations/{completed_investigation_job_id}/approve", json={})
+    client.post(f"/recommendations/{completed_investigation_job_id}/approve", json={"actor": "test-user"})
 
-    response = client.post(f"/recommendations/{completed_investigation_job_id}/approve", json={})
+    response = client.post(f"/recommendations/{completed_investigation_job_id}/approve", json={"actor": "test-user"})
     assert response.status_code == 409
 
 
 def test_reject_already_approved_recommendation_returns_409(
     client: TestClient, completed_investigation_job_id: str
 ):
-    client.post(f"/recommendations/{completed_investigation_job_id}/approve", json={})
+    client.post(f"/recommendations/{completed_investigation_job_id}/approve", json={"actor": "test-user"})
 
-    response = client.post(f"/recommendations/{completed_investigation_job_id}/reject", json={})
+    response = client.post(f"/recommendations/{completed_investigation_job_id}/reject", json={"actor": "test-user"})
     assert response.status_code == 409
 
 
 def test_approve_unknown_recommendation_id_returns_404(client: TestClient, db_session: Session):
-    response = client.post(f"/recommendations/{uuid.uuid4()}/approve", json={})
+    response = client.post(f"/recommendations/{uuid.uuid4()}/approve", json={"actor": "test-user"})
     assert response.status_code == 404
 
 
 def test_reject_unknown_recommendation_id_returns_404(client: TestClient, db_session: Session):
-    response = client.post(f"/recommendations/{uuid.uuid4()}/reject", json={})
+    response = client.post(f"/recommendations/{uuid.uuid4()}/reject", json={"actor": "test-user"})
     assert response.status_code == 404
 
 
 def test_approve_invalid_recommendation_id_returns_422(client: TestClient, db_session: Session):
-    response = client.post("/recommendations/not-a-uuid/approve", json={})
+    response = client.post("/recommendations/not-a-uuid/approve", json={"actor": "test-user"})
     assert response.status_code == 422
 
 
@@ -149,7 +150,7 @@ def test_approve_recommendation_for_pending_job_returns_409(client: TestClient, 
     asset_id = uuid.uuid4()
     job = job_store.create(asset_id)  # left in "pending" state deliberately
 
-    response = client.post(f"/recommendations/{job.job_id}/approve", json={})
+    response = client.post(f"/recommendations/{job.job_id}/approve", json={"actor": "test-user"})
     assert response.status_code == 409
 
 
@@ -160,5 +161,5 @@ def test_approve_wrong_resource_relationship_asset_id_as_recommendation_id_retur
     db_session.add(asset)
     db_session.commit()
 
-    response = client.post(f"/recommendations/{asset.id}/approve", json={})
+    response = client.post(f"/recommendations/{asset.id}/approve", json={"actor": "test-user"})
     assert response.status_code == 404

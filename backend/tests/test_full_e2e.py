@@ -37,6 +37,7 @@ from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
 from app.rag.ingestion import ingest_knowledge_directory
 from app.services.investigation_store import InvestigationJobStore
 from app.tools.rag_tool import RAGTool
+from conftest import AUTHORIZED_ROLE_HEADERS
 
 pytestmark = [pytest.mark.e2e, pytest.mark.live_llm]
 
@@ -93,7 +94,7 @@ def client(db_session: Session, populated_rag_tool: RAGTool) -> TestClient:
     app.dependency_overrides[get_rag_tool] = lambda: populated_rag_tool
     app.dependency_overrides[get_job_store] = lambda: job_store
     try:
-        yield TestClient(app)
+        yield TestClient(app, headers=AUTHORIZED_ROLE_HEADERS)
     finally:
         for dep in (get_db, get_session_factory, get_rag_tool, get_job_store):
             app.dependency_overrides.pop(dep, None)

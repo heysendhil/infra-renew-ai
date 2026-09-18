@@ -24,6 +24,7 @@ from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
 from app.rag.ingestion import ingest_knowledge_directory
 from app.services.investigation_store import ApprovalStore, InvestigationJobStore
 from app.tools.rag_tool import RAGTool
+from conftest import AUTHORIZED_ROLE_HEADERS
 
 # Phase 22, Task 22.1: module-level test-category marker(s), one of
 # unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
@@ -68,7 +69,7 @@ def client(db_session: Session, populated_rag_tool: RAGTool) -> TestClient:
     app.dependency_overrides[get_job_store] = lambda: job_store
     app.dependency_overrides[get_approval_store] = lambda: approval_store
     try:
-        yield TestClient(app)
+        yield TestClient(app, headers=AUTHORIZED_ROLE_HEADERS)
     finally:
         for dep in (get_db, get_session_factory, get_rag_tool, get_job_store, get_approval_store):
             app.dependency_overrides.pop(dep, None)
@@ -106,7 +107,7 @@ def test_errors_approve_recommendation_without_completed_investigation_returns_4
     job_store = app.dependency_overrides[get_job_store]()
     job = job_store.create(uuid.uuid4())  # left pending
 
-    response = client.post(f"/recommendations/{job.job_id}/approve", json={})
+    response = client.post(f"/recommendations/{job.job_id}/approve", json={"actor": "test-user"})
     assert response.status_code == 409
 
 
@@ -142,12 +143,12 @@ def test_approval_rejection_are_mutually_exclusive_terminal_states(
     db_session.commit()
     job_id = client.post("/renewals/investigate", json={"asset_id": str(asset.id)}).json()["job_id"]
 
-    reject_response = client.post(f"/recommendations/{job_id}/reject", json={"comment": "not needed"})
+    reject_response = client.post(f"/recommendations/{job_id}/reject", json={"actor": "test-user", "comment": "not needed"})
     assert reject_response.status_code == 200
     assert reject_response.json()["action"] == "rejected"
 
     # Once rejected, approval is no longer possible - a terminal state.
-    approve_after_reject = client.post(f"/recommendations/{job_id}/approve", json={})
+    approve_after_reject = client.post(f"/recommendations/{job_id}/approve", json={"actor": "test-user"})
     assert approve_after_reject.status_code == 409
 
 
@@ -158,8 +159,8 @@ def test_unknown_ids_return_404_across_all_id_based_endpoints(client: TestClient
     unknown = uuid.uuid4()
     assert client.get(f"/assets/{unknown}").status_code == 404
     assert client.get(f"/investigations/{unknown}").status_code == 404
-    assert client.post(f"/recommendations/{unknown}/approve", json={}).status_code == 404
-    assert client.post(f"/recommendations/{unknown}/reject", json={}).status_code == 404
+    assert client.post(f"/recommendations/{unknown}/approve", json={"actor": "test-user"}).status_code == 404
+    assert client.post(f"/recommendations/{unknown}/reject", json={"actor": "test-user"}).status_code == 404
     assert client.post("/renewals/investigate", json={"asset_id": str(unknown)}).status_code == 404
 
 
@@ -178,7 +179,7 @@ def test_wrong_resource_relationship_an_assets_id_is_not_a_job_or_recommendation
     db_session.commit()
 
     assert client.get(f"/investigations/{asset.id}").status_code == 404
-    assert client.post(f"/recommendations/{asset.id}/approve", json={}).status_code == 404
+    assert client.post(f"/recommendations/{asset.id}/approve", json={"actor": "test-user"}).status_code == 404
 
 
 def test_wrong_resource_relationship_a_contract_belongs_to_a_different_asset(

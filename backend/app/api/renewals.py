@@ -24,6 +24,7 @@ from app.db.session import get_db
 from app.flow.infra_renew_flow import InfraRenewFlow
 from app.schemas.investigation import InvestigationAccepted, InvestigationRequest, InvestigationStatusResponse
 from app.schemas.renewal_upcoming import UpcomingRenewalRead
+from app.security.authorization import Role, require_engineer_or_above
 from app.services.investigation_store import InvestigationJobStore
 from app.tools.asset_inventory_tool import AssetInventoryTool
 from app.tools.rag_tool import RAGTool
@@ -109,6 +110,7 @@ def start_investigation(
     session_factory: Callable[[], Session] = Depends(get_session_factory),
     rag_tool: RAGTool = Depends(get_rag_tool),
     job_store: InvestigationJobStore = Depends(get_job_store),
+    role: Role = Depends(require_engineer_or_above),
 ) -> InvestigationAccepted:
     asset_tool = AssetInventoryTool(session_factory=lambda: db)
     if asset_tool.get_asset_details(db, request.asset_id) is None:

@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.dependencies import get_approval_store, get_job_store
 from app.schemas.recommendation import ApprovalActionRequest, ApprovalActionResponse
+from app.security.authorization import Role, require_approver
 from app.services.investigation_store import ApprovalStore, InvestigationJobStore
 
 router = APIRouter(prefix="/recommendations", tags=["recommendations"])
@@ -38,9 +39,10 @@ def _resolve_recommendation_job(recommendation_id: uuid.UUID, job_store: Investi
 @router.post("/{recommendation_id}/approve", response_model=ApprovalActionResponse)
 def approve_recommendation(
     recommendation_id: uuid.UUID,
-    request: ApprovalActionRequest = ApprovalActionRequest(),
+    request: ApprovalActionRequest,
     job_store: InvestigationJobStore = Depends(get_job_store),
     approval_store: ApprovalStore = Depends(get_approval_store),
+    role: Role = Depends(require_approver),
 ) -> ApprovalActionResponse:
     _resolve_recommendation_job(recommendation_id, job_store)
 
@@ -63,9 +65,10 @@ def approve_recommendation(
 @router.post("/{recommendation_id}/reject", response_model=ApprovalActionResponse)
 def reject_recommendation(
     recommendation_id: uuid.UUID,
-    request: ApprovalActionRequest = ApprovalActionRequest(),
+    request: ApprovalActionRequest,
     job_store: InvestigationJobStore = Depends(get_job_store),
     approval_store: ApprovalStore = Depends(get_approval_store),
+    role: Role = Depends(require_approver),
 ) -> ApprovalActionResponse:
     _resolve_recommendation_job(recommendation_id, job_store)
 

@@ -43,6 +43,7 @@ from app.db.session import SessionLocal
 from app.observability.failure_classification import classify_crew_failure
 from app.observability.logging_config import log_event, logged_step
 from app.observability.tracing import traced_span
+from app.security.evidence_messages import safety_notices
 from app.tools.asset_inventory_tool import AssetInventoryTool
 from app.tools.rag_tool import RAGTool
 from app.tools.renewal_recommendation_tool import RenewalRecommendationTool
@@ -111,6 +112,10 @@ class InfraRenewFlowState(BaseModel):
     # Step 5 - Validate evidence
     missing_evidence_factors: list[str] = Field(default_factory=list)
     conflicting_evidence_detected: bool = False
+    # Task 23.2/23.3: the literal, human-readable notices derived from
+    # the two fields above (app/security/evidence_messages.py) - never
+    # a substitute for them, only a rendering of them.
+    safety_notices: list[str] = Field(default_factory=list)
 
     # Step 6 - Generate final result
     final_result: dict[str, Any] | None = None
@@ -344,6 +349,7 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
             evidence = recommendation.get("evidence", {})
             self.state.missing_evidence_factors = evidence.get("risk_missing_evidence_factors", [])
             self.state.conflicting_evidence_detected = bool(evidence.get("conflicting_evidence_detected", False))
+            self.state.safety_notices = safety_notices(evidence)
         return None
 
     # --- Step 6: Generate final result ---
@@ -373,6 +379,7 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
             "communication_draft": self.state.communication_draft,
             "missing_evidence_factors": self.state.missing_evidence_factors,
             "conflicting_evidence_detected": self.state.conflicting_evidence_detected,
+            "safety_notices": self.state.safety_notices,
         }
         return None
 

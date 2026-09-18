@@ -29,6 +29,7 @@ from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
 from app.rag.ingestion import ingest_knowledge_directory
 from app.services.investigation_store import InvestigationJobStore
 from app.tools.rag_tool import RAGTool
+from conftest import AUTHORIZED_ROLE_HEADERS
 
 # Phase 22, Task 22.1: module-level test-category marker(s), one of
 # unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
@@ -83,7 +84,7 @@ def client(db_session: Session, populated_rag_tool: RAGTool) -> TestClient:
     app.dependency_overrides[get_rag_tool] = lambda: populated_rag_tool
     app.dependency_overrides[get_job_store] = lambda: job_store
     try:
-        yield TestClient(app)
+        yield TestClient(app, headers=AUTHORIZED_ROLE_HEADERS)
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_session_factory, None)
