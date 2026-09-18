@@ -1,0 +1,70 @@
+"""Tests for the Capacity Agent (Task 9.2).
+
+No LLM API key is configured - construction/wiring only, as with
+Phases 6-8's agents.
+"""
+
+from crewai import Agent, Task
+
+from app.agents.capacity_agent import (
+    CAPACITY_AGENT_GOAL,
+    CAPACITY_AGENT_ROLE,
+    CapacityAssessment,
+    build_capacity_agent,
+    build_capacity_agent_and_task,
+    build_capacity_task,
+)
+from app.tools.capacity_tool import CapacityTool
+
+
+def test_agent_has_required_role_and_never_invent_goal():
+    agent = build_capacity_agent()
+
+    assert agent.role == CAPACITY_AGENT_ROLE == "Capacity Analyst"
+    assert "never" in agent.goal.lower()
+    assert agent.goal == CAPACITY_AGENT_GOAL
+
+
+def test_agent_is_wired_to_a_real_capacity_tool():
+    agent = build_capacity_agent()
+
+    assert len(agent.tools) == 1
+    assert isinstance(agent.tools[0], CapacityTool)
+
+
+def test_task_bound_to_agent_with_structured_output():
+    agent = build_capacity_agent()
+    task = build_capacity_task(agent)
+
+    assert isinstance(task, Task)
+    assert task.agent is agent
+    assert task.output_pydantic is CapacityAssessment
+
+
+def test_build_agent_and_task_convenience_function():
+    agent, task = build_capacity_agent_and_task()
+
+    assert isinstance(agent, Agent)
+    assert isinstance(task, Task)
+
+
+def test_agent_construction_does_not_require_an_llm_api_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    agent, task = build_capacity_agent_and_task()
+
+    assert agent.role == "Capacity Analyst"
+
+
+def test_assessment_schema_distinguishes_utilization_and_growth_evidence():
+    fields = CapacityAssessment.model_fields
+    assert "utilization_evidence_available" in fields
+    assert "growth_evidence_available" in fields
+
+
+def test_assessment_defaults_to_no_fabricated_evidence():
+    assessment = CapacityAssessment()
+
+    assert assessment.utilization_evidence_available is False
+    assert assessment.growth_evidence_available is False
+    assert assessment.capacity_risk is None
