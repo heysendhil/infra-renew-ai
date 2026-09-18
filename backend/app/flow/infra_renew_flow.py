@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from app.crew.renewal_management_crew import build_renewal_management_crew
 from app.db.session import SessionLocal
+from app.observability.failure_classification import classify_crew_failure
 from app.observability.logging_config import log_event, logged_step
 from app.observability.tracing import traced_span
 from app.tools.asset_inventory_tool import AssetInventoryTool
@@ -99,6 +100,11 @@ class InfraRenewFlowState(BaseModel):
     crew_kicked_off: bool = False
     crew_execution_failed: bool = False
     crew_error: str | None = None
+    # Task 22.1: "External quota failures must be distinguished from
+    # application failures" - one of "application_error",
+    # "external_quota_error", "external_api_error" (see
+    # app/observability/failure_classification.py).
+    crew_failure_category: str | None = None
     recommendation: dict[str, Any] | None = None
     communication_draft: dict[str, Any] | None = None
 
@@ -239,6 +245,22 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
                 # as a successful live Crew run.
                 self.state.crew_execution_failed = True
                 self.state.crew_error = str(exc)
+                self.state.crew_failure_category = classify_crew_failure(exc)
+                # Task 22.1: "External quota failures must be
+                # distinguished from application failures" - the
+                # `status` field carries the real classification
+                # (never a hard-coded assumption), reported as its own
+                # log line distinct from the per-agent status lines
+                # below, since it is a fact about the Crew-level
+                # attempt, not about any one agent.
+                log_event(
+                    message="crew.kickoff failure classification",
+                    investigation_id=self.state.investigation_id or None,
+                    task="crew_kickoff",
+                    status=self.state.crew_failure_category,
+                    error=self.state.crew_error,
+                    level=40,  # logging.ERROR
+                )
 
             self._log_per_agent_status()
 
@@ -346,6 +368,7 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
             "crew_kicked_off": self.state.crew_kicked_off,
             "crew_execution_failed": self.state.crew_execution_failed,
             "crew_error": self.state.crew_error,
+            "crew_failure_category": self.state.crew_failure_category,
             "recommendation": self.state.recommendation,
             "communication_draft": self.state.communication_draft,
             "missing_evidence_factors": self.state.missing_evidence_factors,

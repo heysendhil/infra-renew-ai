@@ -15,6 +15,14 @@ from app.db.models import Asset, Contract, Renewal
 from app.synthetic_data.scenarios import SCENARIO_CATALOG
 from app.synthetic_data.seed import seed_database
 
+# Phase 22, Task 22.1: module-level test-category marker(s), one of
+# unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
+# pyproject.toml's [tool.pytest.ini_options] markers list and
+# docs/phases/phase-22-evaluation-framework/understanding.md for what
+# each category means and why this file was classified this way).
+pytestmark = [pytest.mark.integration]
+
+
 REFERENCE_DATE = date(2026, 1, 15)
 SMOKE_SCENARIOS = tuple(s for s in SCENARIO_CATALOG if s.key in {"healthy_long_support", "multiple_contracts"})
 

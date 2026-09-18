@@ -14,6 +14,7 @@ dependencies = [
     "chromadb",
     "opentelemetry-api",
     "opentelemetry-sdk",
+    "openai",
 ]
 
 [project.optional-dependencies]
@@ -25,3 +26,14 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+    "unit: pure-function/deterministic-logic tests, no DB/HTTP/LLM",
+    "integration: real DB/ChromaDB-backed Tool/model tests",
+    "agent: crewai.Agent construction/wiring and per-agent evaluation-scenario tests",
+    "crew: Renewal Management Crew (Phase 16) structural/evaluation tests",
+    "flow: InfraRenewFlow (Phase 17) tests",
+    "api: FastAPI endpoint tests (real TestClient requests)",
+    "e2e: full-stack (FastAPI -> Flow -> Crew -> Agents -> Tools -> DB/ChromaDB -> Recommendation) tests (Task 22.4)",
+    "live_llm: tests that genuinely attempt a live LLM call (crew.kickoff()), regardless of outcome - see the LLM Validation Rule in docs/phases/phase-22-evaluation-framework/understanding.md",
+    "security: adversarial/safety/authorization-boundary tests",
+]

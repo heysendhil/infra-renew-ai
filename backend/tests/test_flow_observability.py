@@ -27,6 +27,14 @@ from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
 from app.rag.ingestion import ingest_knowledge_directory
 from app.tools.rag_tool import RAGTool
 
+# Phase 22, Task 22.1: module-level test-category marker(s), one of
+# unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
+# pyproject.toml's [tool.pytest.ini_options] markers list and
+# docs/phases/phase-22-evaluation-framework/understanding.md for what
+# each category means and why this file was classified this way).
+pytestmark = [pytest.mark.flow, pytest.mark.live_llm]
+
+
 REFERENCE_DATE = date(2026, 1, 1)
 
 
@@ -184,6 +192,13 @@ def test_crew_kickoff_span_genuinely_records_error_status_not_fabricated_success
     assert spans["crew.kickoff"].status.status_code == StatusCode.ERROR
     assert "OPENAI_API_KEY" in spans["crew.kickoff"].status.description
     assert result["crew_execution_failed"] is True
+    # Task 22.1: the real, reproducible failure in this environment (no
+    # LLM API key configured at all) is a local, pre-network-call
+    # problem - correctly classified "application_error", never
+    # "external_quota_error" (that classification is reserved for a
+    # real openai.RateLimitError, which requires an actual configured-
+    # but-exhausted key - never observed in this environment).
+    assert result["crew_failure_category"] == "application_error"
 
 
 def test_flow_step_spans_cover_all_seven_named_steps(

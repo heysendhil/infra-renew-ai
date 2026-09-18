@@ -15,6 +15,14 @@ from app.main import app
 from app.observability.logging_config import configure_logging
 from app.observability.middleware import REQUEST_ID_HEADER
 
+# Phase 22, Task 22.1: module-level test-category marker(s), one of
+# unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
+# pyproject.toml's [tool.pytest.ini_options] markers list and
+# docs/phases/phase-22-evaluation-framework/understanding.md for what
+# each category means and why this file was classified this way).
+pytestmark = [pytest.mark.integration, pytest.mark.api]
+
+
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
