@@ -1,43 +1,80 @@
 # Phase 8 — Renewal Monitoring Agent
 
-_Status: **Planned**_
+_Status: **COMPLETE (with a documented LLM-execution limitation)**_
 
 ## Testing Objective
 
-**PLANNED — NOT YET IMPLEMENTED**. Once implemented, verify that Phase 8 (Renewal Monitoring Agent) satisfies the master file's task text (see `plan.md` in this directory) and does not regress any earlier phase.
+Verify the Task 8.1 calculations, `RenewalMonitoringTool`, and the Renewal Monitoring Agent all behave correctly and deterministically. **Achieved, with the LLM-execution caveat below.**
 
 ## Test Strategy
 
-**PLANNED — NOT YET IMPLEMENTED**. Based on the pattern established in Phases 0-3: automated pytest against a throwaway SQLite/in-memory test database (never a live PostgreSQL server or real LLM calls in the default suite), plus manual FastAPI regression checks.
+Automated pytest; pure-function tests need no database at all; Tool/scenario tests reuse the shared `db_session` fixture. No live LLM call anywhere.
 
-## Unit Tests
+## Test Results
 
-**PLANNED — NOT YET IMPLEMENTED**. No test files exist for this phase yet.
+```
+backend/.venv/bin/python -m pytest tests/test_renewal_calculations.py tests/test_renewal_monitoring_tool.py tests/test_renewal_monitoring_agent.py tests/test_renewal_monitoring_evaluation_scenarios.py -v
+42 passed
+```
 
-## Integration Tests
+### Full backend regression
+```
+backend/.venv/bin/python -m pytest -q
+300 passed, 71 warnings in 5.05s
+```
+258 pre-existing (Phases 1–7) + 42 new — nothing broken.
 
-**PLANNED — NOT YET IMPLEMENTED**.
+## Test Coverage
+
+**Task 8.1 — calculations (13 tests):** `days_to_expiry` (future/past/same-day), `compute_notice_deadline`, `renewal_window` for all 4 named buckets plus the day-30 boundary and the `"expired"` bucket, configurable boundaries, determinism.
+
+**Task 8.2 (Tool) — RenewalMonitoringTool (14 tests):** all 3 operations against real `Contract` data (computed value + missing-evidence path each), missing-contract handling across all operations, default-to-today vs. explicit-reference-date behavior, configurable boundaries via `_run()`, invalid-ID controlled error, genuine-`BaseTool` check.
+
+**Task 8.2 (Agent) — construction/wiring (7 tests):** role/goal (incl. "configurable" language), tool wiring, task-agent binding + structured output, construction without an API key, schema shape/defaults.
+
+**Evaluation scenarios (10 tests, per this session's explicit Phase 8 testing list):**
+
+| Category | Scenario(s) |
+|---|---|
+| Normal | Healthy contract, ~1.5 years from expiry (`>120 days`) |
+| Upcoming | 45 days out (`31-60`), ~73 days out (`61-120`), 19 days out (`<30`) |
+| Due/expired | Due exactly today (`days_to_expiry=0`), expired 61 days ago (`"expired"` bucket) |
+| Negative/error | Missing contract, missing `end_date` evidence, invalid contract ID |
+| Deterministic | Repeated identical calls produce identical results |
 
 ## Negative Tests
 
-**PLANNED — NOT YET IMPLEMENTED**. The master file does not define a dedicated evaluation task for this phase; negative-test scope is limited to whatever this phase's own task text above states (nothing beyond it should be invented). Nothing beyond the master file's own text for this phase should be invented.
+Missing contract (all 3 operations), missing `end_date`/`notice_period_days` evidence (reported, not fabricated), invalid/malformed contract ID.
 
 ## Security Tests
 
-**PLANNED — NOT YET IMPLEMENTED**. Applicable only to the extent this phase's own tasks above touch authentication, RBAC, an externally-reachable endpoint, an LLM, or document ingestion; comprehensive security/AI-safety testing across the whole system is Phase 23's dedicated responsibility.
+No new attack surface (ORM-only, no HTTP import) — verified by the same style of structural test used in Phases 5-7.
 
-## Data/AI Evaluation
+## Data/AI Evaluation — Partial, With an Explicit Gap
 
-**PLANNED — NOT YET IMPLEMENTED**. Not applicable unless this phase's own tasks above involve an LLM/agent/RAG component.
+Same caveat as Phases 6-7: no live `crew.kickoff()` was run.
 
 ## Regression Tests
 
-**PLANNED — NOT YET IMPLEMENTED**. Once implemented, the full backend test suite (all prior phases) must be re-run and confirmed passing before this phase is considered complete.
+Full suite re-run and confirmed passing: **300 passed**. Phases 1–7 entirely unaffected.
+
+## Manual Regression Checks
+
+- `GET /health` → `200`
+
+## Warnings
+
+Same pre-existing warnings, now also from the Renewal Monitoring Agent's construction (71 total across the full suite; none from this project's own code — all either the 2 original Starlette/httpx/anyio warnings or CrewAI's internal deprecations).
 
 ## Exit Criteria
 
-**PLANNED — NOT YET IMPLEMENTED**. Per the pattern established in Phases 0-3: all this phase's tests passing, `pip check` clean, FastAPI regression confirmed, no secrets committed.
+- Phase 8 tests passing: **42/42 — met.**
+- Full regression suite passing: **300/300 — met.**
+- `pip check` clean: **met.**
+- `/health` confirmed working: **met.**
+- No secrets committed: **met.**
+- **Explicitly not met:** live-LLM verification.
 
 ## Approval Gate
 
-**PLANNED — NOT YET IMPLEMENTED**. Per `CLAUDE.md`, this phase must STOP and wait for explicit human approval before any later phase begins.
+Phase 8 is implemented and tested to the full extent possible without a live LLM. Per `CLAUDE.md`, Phase 9 requires its own approval before beginning — proceeding sequentially per this session's authorized multi-phase execution.

@@ -1,40 +1,75 @@
 # Phase 8 — Renewal Monitoring Agent
 
-_Status: **Planned**_
+_Status: **COMPLETE (with a documented LLM-execution limitation)**_
 
 ## Phase Objective
 
-Per the master file: implement the tasks listed below for Phase 8 (Renewal Monitoring Agent). **PLANNED — NOT YET IMPLEMENTED**.
+Implement the renewal timing calculations and the Renewal Monitoring Agent. **Done, subject to the Known Limitation in `understanding.md`.**
 
 ## Prerequisites
 
-Phase 7 (Contract Intelligence) approved and complete. All phases before it also approved.
+Phase 7 (Tool/Agent pattern) — commit `60f8d3c`. Phase 2 (`Contract` ORM model) — satisfied.
 
 ## Tasks (as defined in the master file)
 
-- **Task 8.1 — Renewal timing calculations.** Implement deterministic: days_to_expiry, notice_deadline, renewal_window.
-- **Task 8.2 — Renewal Monitoring Agent.** Create the Renewal Monitoring Agent with configurable risk windows: <30 days, 31-60 days, 61-120 days, >120 days.
+- **Task 8.1.** Implemented: `days_to_expiry()`, `compute_notice_deadline()`, `renewal_window()`.
+- **Task 8.2.** Implemented: `RenewalMonitoringTool` + Renewal Monitoring Agent/Task with configurable risk windows.
 
-## Implementation Sequence
+## Implementation Sequence (as executed)
 
-**PLANNED — NOT YET IMPLEMENTED**. Per `CLAUDE.md`'s mandatory methodology, these tasks would be executed **one at a time**, each following Build → Test → Evaluate → Approve → Next Task, with an explicit STOP for human approval after each task before proceeding to the next.
+1. Built the three pure date-math functions (Task 8.1) first, resolving the day-30 boundary ambiguity and the "expired" bucket as explicit design decisions.
+2. Built `RenewalMonitoringTool` wrapping them with real `Contract` data access, exposing configurable boundary parameters (Task 8.2's "configurable risk windows").
+3. Built the Renewal Monitoring Agent/Task.
+4. Wrote 42 tests across four files; ran them (42 passed).
+5. Ran the full suite (300 passed), `pip check` (clean), manual `/health` check.
+6. Updated all three Phase 8 documentation files.
 
-## Dependencies
+## Files Created
 
-Phase 7 and all phases before it.
+- `backend/app/tools/renewal_calculations.py`
+- `backend/app/tools/renewal_monitoring_tool.py`
+- `backend/app/agents/renewal_monitoring_agent.py`
+- `backend/tests/test_renewal_calculations.py`
+- `backend/tests/test_renewal_monitoring_tool.py`
+- `backend/tests/test_renewal_monitoring_agent.py`
+- `backend/tests/test_renewal_monitoring_evaluation_scenarios.py`
 
-## Acceptance Criteria
+## Files Modified
 
-**PLANNED — NOT YET IMPLEMENTED**. Per the master file, acceptance for each task above is whatever that task's own text literally states (e.g. specific endpoints, specific tool functions, "no invented assets", "do not automatically approve an option"). No additional acceptance criteria beyond what the master file states should be introduced when this phase is actually implemented.
+None.
+
+## Acceptance Criteria — Evaluated Against Actual Evidence
+
+| # | Criterion | Result |
+|---|---|---|
+| 1 | `days_to_expiry`, `notice_deadline`, `renewal_window` implemented deterministically | **PASS** — 13 pure-function tests |
+| 2 | Renewal Monitoring Agent created | **PASS** — role/goal/tool-wiring verified |
+| 3 | Configurable risk windows | **PASS** — `boundaries` parameter + Tool input fields, tested with non-default boundaries |
+| 4 | Normal/upcoming/due/expired/negative/deterministic scenarios tested | **PASS** — 10 scenarios in the dedicated evaluation file |
+| 5 | Full regression suite remains passing | **PASS** — 300/300 |
+| 6 | No Capacity/Vendor/Crew/Flow functionality introduced | **PASS** — confirmed |
 
 ## Definition of Done
 
-**PLANNED — NOT YET IMPLEMENTED**. Based on the pattern established in Phases 0-3: full backend test suite passing, `pip check` clean, FastAPI `/health` regression confirmed, no secrets committed, and explicit human approval recorded before moving to the next task.
+- BUILD → TEST → EVALUATE cycle completed. **Done.**
+- Full backend test suite passing (300/300). **Done.**
+- `pip check` clean. **Done.**
+- FastAPI `/health` regression confirmed. **Done.**
+- No secrets committed. **Done.**
+- **Not done, explicitly flagged:** live-LLM verification.
+
+## Out of Scope (confirmed not touched)
+
+Capacity & Utilization, Vendor Intelligence, RAG, Crew, Flow, Renewal API endpoints, `Renewal` ORM model changes.
+
+## Known Limitations
+
+Same live-LLM limitation as Phases 6-7 (see `understanding.md`). This phase computes from `Contract.end_date` only, not from existing `Renewal.renewal_due_date` records — a deliberate scope choice, not an oversight (see `understanding.md`'s Future Considerations).
 
 ## Human Approval Points
 
-**PLANNED — NOT YET IMPLEMENTED**. Per `CLAUDE.md`, each task in this phase must STOP and wait for explicit approval before the next task begins; this phase must not proceed automatically to any later phase.
+Phase 8 is implemented and tested to the extent possible; per `CLAUDE.md`, Phase 9 requires its own approval before beginning — proceeding sequentially per this session's authorized multi-phase execution.
 
-## Expected Deliverables
+## Expected Deliverables — Delivered
 
-**PLANNED — NOT YET IMPLEMENTED**. Per the master file's task text above — nothing beyond what is explicitly listed there.
+Calculation functions, `RenewalMonitoringTool`, Agent/Task, 42 passing tests.
