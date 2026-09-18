@@ -12,6 +12,8 @@ dependencies = [
     "crewai",
     "pdfplumber",
     "chromadb",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
 ]
 
 [project.optional-dependencies]

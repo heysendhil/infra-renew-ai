@@ -84,6 +84,7 @@ def _run_investigation(
         flow = InfraRenewFlow(session_factory=session_factory, rag_tool=rag_tool)
         result = flow.kickoff(
             inputs={
+                "investigation_id": str(job_id),
                 "asset_id": str(request.asset_id),
                 "years": request.years,
                 "replacement_purchase_cost": request.replacement_purchase_cost,

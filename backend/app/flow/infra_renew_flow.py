@@ -31,6 +31,7 @@ as a fallback, never presented as if it came from a live Crew run.
 
 import uuid
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
@@ -39,10 +40,33 @@ from sqlalchemy.orm import Session
 
 from app.crew.renewal_management_crew import build_renewal_management_crew
 from app.db.session import SessionLocal
+from app.observability.logging_config import log_event, logged_step
+from app.observability.tracing import traced_span
 from app.tools.asset_inventory_tool import AssetInventoryTool
 from app.tools.rag_tool import RAGTool
 from app.tools.renewal_recommendation_tool import RenewalRecommendationTool
 from app.tools.vendor_communication_tool import VendorCommunicationTool
+
+# The real Crew agent sequence (backend/app/crew/renewal_management_crew.py,
+# Phase 16) - reused here, and by the frontend's Phase 20 visualization,
+# never re-invented. Per Phase 17's empirical finding, CrewAI's
+# Process.sequential always attempts the first Task first, so when the
+# Crew genuinely fails in this environment (no LLM API key), exactly
+# agent 1 is logged "failed" and agents 2-10 "pending" (never reached) -
+# the same honest, evidence-grounded inference Phase 20 already
+# established for the frontend, now also emitted as structured logs.
+CREW_AGENT_ROLES: tuple[str, ...] = (
+    "Infrastructure Asset Specialist",
+    "Contract Analyst",
+    "Renewal Timeline Monitor",
+    "Capacity Analyst",
+    "Vendor Lifecycle Analyst",
+    "Knowledge Retrieval Specialist",
+    "Risk Analyst",
+    "Cost Analyst",
+    "Renewal Recommendation Specialist",
+    "Vendor Communication Drafter",
+)
 
 try:
     from crewai.flow.flow import Flow, listen, start
@@ -52,6 +76,7 @@ except ImportError as exc:  # pragma: no cover
 
 class InfraRenewFlowState(BaseModel):
     # Step 1 - Receive request (populated by kickoff(inputs=...))
+    investigation_id: str = ""
     asset_id: str = ""
     years: int = 3
     replacement_purchase_cost: float | None = None
@@ -113,26 +138,42 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
         self._rag_tool = rag_tool if rag_tool is not None else RAGTool()
         self._reference_date = reference_date
 
+    @contextmanager
+    def _observed_step(self, task_name: str):
+        """One structured log line + one OTel span per Flow step
+        (Task 21.1/21.2) - `investigation_id` and `task` populated,
+        `agent` left null (a Flow step is not itself one agent)."""
+        with traced_span(f"flow.{task_name}", attributes={"investigation_id": self.state.investigation_id}):
+            with logged_step(
+                message=f"flow step: {task_name}",
+                investigation_id=self.state.investigation_id or None,
+                task=task_name,
+            ):
+                yield
+
     # --- Step 1: Receive request ---
 
     @start()
     def receive_request(self) -> None:
-        # kickoff(inputs={"asset_id": ..., ...}) already populated self.state
-        # via the typed InfraRenewFlowState - this step just marks receipt.
-        return None
+        # kickoff(inputs={"asset_id": ..., "investigation_id": ..., ...})
+        # already populated self.state via the typed InfraRenewFlowState -
+        # this step just marks receipt.
+        with self._observed_step("receive_request"):
+            return None
 
     # --- Step 2: Validate input ---
 
     @listen(receive_request)
     def validate_input(self, _prev: None) -> None:
-        parsed = _parse_asset_id(self.state.asset_id)
-        if parsed is None:
-            self.state.input_valid = False
-            self.state.validation_error = f"invalid asset_id: {self.state.asset_id!r} is not a valid UUID"
-            self.state.stopped_at = "validate_input"
-        else:
-            self.state.input_valid = True
-        return None
+        with self._observed_step("validate_input"):
+            parsed = _parse_asset_id(self.state.asset_id)
+            if parsed is None:
+                self.state.input_valid = False
+                self.state.validation_error = f"invalid asset_id: {self.state.asset_id!r} is not a valid UUID"
+                self.state.stopped_at = "validate_input"
+            else:
+                self.state.input_valid = True
+            return None
 
     # --- Step 3: Load data ---
 
@@ -141,6 +182,11 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
         if self.state.stopped_at:
             return None
 
+        with self._observed_step("load_data"):
+            self._load_data_impl()
+        return None
+
+    def _load_data_impl(self) -> None:
         db = self._session_factory()
         try:
             asset_tool = AssetInventoryTool(session_factory=lambda: db)
@@ -163,14 +209,28 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
         if self.state.stopped_at:
             return None
 
+        with self._observed_step("run_crew"):
+            self._run_crew_impl()
+        return None
+
+    def _run_crew_impl(self) -> None:
         db = self._session_factory()
         try:
             asset_id = _parse_asset_id(self.state.asset_id)
 
             crew = build_renewal_management_crew(session_factory=lambda: db, rag_tool=self._rag_tool)
             self.state.crew_built = True
+
+            # "LLM calls" telemetry (Task 21.2): a real span around the
+            # real crew.kickoff() attempt. In this environment (no LLM
+            # API key) this span's status is genuinely ERROR, with the
+            # real exception recorded - never a fabricated success.
             try:
-                crew.kickoff(inputs={"asset_id": self.state.asset_id})
+                with traced_span(
+                    "crew.kickoff",
+                    attributes={"investigation_id": self.state.investigation_id, "agent_count": len(CREW_AGENT_ROLES)},
+                ):
+                    crew.kickoff(inputs={"asset_id": self.state.asset_id})
                 self.state.crew_kicked_off = True
             except Exception as exc:
                 # Real, empirically-verified failure in this environment
@@ -180,11 +240,14 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
                 self.state.crew_execution_failed = True
                 self.state.crew_error = str(exc)
 
+            self._log_per_agent_status()
+
             # Deterministic fallback - the same evidence-combination
             # backbone the live Crew's Agents would rely on regardless,
             # already genuinely tested in Phases 12-16. This is what
             # populates the Flow's evidence/recommendation even when
-            # the live Crew could not run.
+            # the live Crew could not run. Each real Tool call gets its
+            # own "tool execution" span/log (Task 21.1/21.2).
             cost_assumptions = {
                 "replacement_purchase_cost": self.state.replacement_purchase_cost,
                 "replacement_support_cost_percent": self.state.replacement_support_cost_percent,
@@ -194,17 +257,58 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
                 "migration_new_annual_cost": self.state.migration_new_annual_cost,
             }
             recommendation_tool = RenewalRecommendationTool(session_factory=lambda: db, rag_tool=self._rag_tool)
-            self.state.recommendation = recommendation_tool.build_recommendation(
-                db, asset_id, years=self.state.years, reference_date=self._reference_date, **cost_assumptions
-            )
+            with traced_span("tool.RenewalRecommendationTool", attributes={"investigation_id": self.state.investigation_id}):
+                with logged_step(
+                    message="tool execution: RenewalRecommendationTool (deterministic fallback)",
+                    investigation_id=self.state.investigation_id or None,
+                    agent="Renewal Recommendation Specialist",
+                    task="build_recommendation",
+                ):
+                    self.state.recommendation = recommendation_tool.build_recommendation(
+                        db, asset_id, years=self.state.years, reference_date=self._reference_date, **cost_assumptions
+                    )
 
             communication_tool = VendorCommunicationTool(session_factory=lambda: db)
-            self.state.communication_draft = communication_tool.draft_message(
-                db, asset_id, "renewal_pricing_request"
-            )
+            with traced_span("tool.VendorCommunicationTool", attributes={"investigation_id": self.state.investigation_id}):
+                with logged_step(
+                    message="tool execution: VendorCommunicationTool (deterministic fallback)",
+                    investigation_id=self.state.investigation_id or None,
+                    agent="Vendor Communication Drafter",
+                    task="draft_message",
+                ):
+                    self.state.communication_draft = communication_tool.draft_message(
+                        db, asset_id, "renewal_pricing_request"
+                    )
         finally:
             db.close()
-        return None
+
+    def _log_per_agent_status(self) -> None:
+        """One structured log line per Crew agent (Task 21.1's `agent`
+        field) - the same honest, CrewAI-execution-order-grounded
+        inference Phase 20's frontend visualization already uses,
+        ported here so it is also captured in structured logs, not
+        only in the API response. Never claims an agent ran
+        successfully when the real Crew never reached it."""
+        if not self.state.crew_kicked_off and not self.state.crew_execution_failed:
+            return  # crew_built is False, or the attempt hasn't concluded - nothing to log yet
+        for index, role in enumerate(CREW_AGENT_ROLES):
+            if self.state.crew_kicked_off:
+                agent_status = "completed"
+                agent_error = None
+            elif index == 0:
+                agent_status = "failed"
+                agent_error = self.state.crew_error
+            else:
+                agent_status = "pending"
+                agent_error = None
+            log_event(
+                message=f"agent status: {role}",
+                investigation_id=self.state.investigation_id or None,
+                agent=role,
+                task="crew_execution",
+                status=agent_status,
+                error=agent_error,
+            )
 
     # --- Step 5: Validate evidence ---
 
@@ -213,17 +317,24 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
         if self.state.stopped_at:
             return None
 
-        recommendation = self.state.recommendation or {}
-        evidence = recommendation.get("evidence", {})
-        self.state.missing_evidence_factors = evidence.get("risk_missing_evidence_factors", [])
-        self.state.conflicting_evidence_detected = bool(evidence.get("conflicting_evidence_detected", False))
+        with self._observed_step("validate_evidence"):
+            recommendation = self.state.recommendation or {}
+            evidence = recommendation.get("evidence", {})
+            self.state.missing_evidence_factors = evidence.get("risk_missing_evidence_factors", [])
+            self.state.conflicting_evidence_detected = bool(evidence.get("conflicting_evidence_detected", False))
         return None
 
     # --- Step 6: Generate final result ---
 
     @listen(validate_evidence)
     def generate_final_result(self, _prev: None) -> None:
+        with self._observed_step("generate_final_result"):
+            self._generate_final_result_impl()
+        return None
+
+    def _generate_final_result_impl(self) -> None:
         self.state.final_result = {
+            "investigation_id": self.state.investigation_id or None,
             "asset_id": self.state.asset_id,
             "stopped_at": self.state.stopped_at,
             "validation_error": self.state.validation_error,
@@ -246,9 +357,10 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
 
     @listen(generate_final_result)
     def human_approval_boundary(self, _prev: None) -> dict[str, Any]:
-        # Hard invariant - the Flow never chains a recommendation into an
-        # executed action, regardless of what happened upstream.
-        self.state.human_approval_required = True
-        if self.state.final_result is not None:
-            self.state.final_result["human_approval_required"] = True
+        with self._observed_step("human_approval_boundary"):
+            # Hard invariant - the Flow never chains a recommendation into
+            # an executed action, regardless of what happened upstream.
+            self.state.human_approval_required = True
+            if self.state.final_result is not None:
+                self.state.final_result["human_approval_required"] = True
         return self.state.final_result
