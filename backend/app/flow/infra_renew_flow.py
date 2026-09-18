@@ -228,6 +228,11 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
             "stopped_at": self.state.stopped_at,
             "validation_error": self.state.validation_error,
             "load_error": self.state.load_error,
+            # Surfaced for Phase 20's Agent Visualization (Task 20.1) -
+            # these were already tracked internally by run_crew() but
+            # not previously exposed in the API-facing result.
+            "crew_built": self.state.crew_built,
+            "crew_kicked_off": self.state.crew_kicked_off,
             "crew_execution_failed": self.state.crew_execution_failed,
             "crew_error": self.state.crew_error,
             "recommendation": self.state.recommendation,

@@ -27,6 +27,27 @@ export function DraftBadge({ children }: { children: string }) {
   );
 }
 
+// Agent Visualization (Task 20.1): the 4 named statuses.
+export function PipelineStatusBadge({ status }: { status: "pending" | "running" | "completed" | "failed" }) {
+  const styles: Record<string, string> = {
+    pending: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
+    running: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
+    completed: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200",
+    failed: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
+  };
+  const labels: Record<string, string> = {
+    pending: "Pending",
+    running: "Running",
+    completed: "Completed",
+    failed: "Failed",
+  };
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${styles[status]}`}>
+      {labels[status]}
+    </span>
+  );
+}
+
 export function RenewalWindowBadge({ window }: { window: string }) {
   const styles: Record<string, string> = {
     "<30 days": "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",

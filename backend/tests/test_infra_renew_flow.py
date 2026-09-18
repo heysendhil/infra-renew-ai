@@ -196,6 +196,8 @@ def test_scenario_crew_failure_and_llm_failure_are_genuinely_caught_and_recovere
     result = flow.kickoff(inputs={"asset_id": str(asset.id)})
 
     assert flow.state.crew_built is True
+    assert result["crew_built"] is True
+    assert result["crew_kicked_off"] is False  # never succeeded - the real failure prevented it
     assert result["crew_execution_failed"] is True
     assert result["crew_error"] is not None
     assert "OPENAI_API_KEY" in result["crew_error"]

@@ -19,6 +19,7 @@ import { getInvestigation } from "@/lib/api";
 import { AiGeneratedBadge, DraftBadge, HumanApprovalRequiredBadge } from "../../components/badges";
 import { KeyValueGrid } from "../../components/key-value-grid";
 import { Nav } from "../../components/nav";
+import { PipelineVisualization } from "../../components/pipeline-visualization";
 import { approveAndRedirect, rejectAndRedirect, requestReanalysisAndRedirect } from "./actions";
 import { InvestigationPoller } from "./investigation-poller";
 
@@ -61,6 +62,13 @@ export default async function InvestigationPage({
         </p>
 
         <InvestigationPoller jobId={jobId} initialStatus={investigation.status} />
+
+        <div className="mt-6">
+          <h2 className="text-lg font-semibold">Execution Pipeline</h2>
+          <div className="mt-3">
+            <PipelineVisualization investigationStatus={investigation.status} result={result} />
+          </div>
+        </div>
 
         {decided && (
           <p className="mt-4 rounded-md bg-green-50 px-4 py-2 text-sm text-green-700 dark:bg-green-900/30 dark:text-green-300">

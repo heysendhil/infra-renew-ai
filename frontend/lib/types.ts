@@ -165,6 +165,8 @@ export interface InvestigationResult {
   stopped_at: string | null;
   validation_error: string | null;
   load_error: string | null;
+  crew_built: boolean;
+  crew_kicked_off: boolean;
   crew_execution_failed: boolean;
   crew_error: string | null;
   recommendation: RenewalRecommendation | null;
