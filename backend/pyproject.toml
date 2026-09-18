@@ -10,6 +10,7 @@ dependencies = [
     "sqlalchemy",
     "psycopg[binary]",
     "crewai",
+    "pdfplumber",
 ]
 
 [project.optional-dependencies]
