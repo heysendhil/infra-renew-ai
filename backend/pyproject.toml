@@ -1,0 +1,23 @@
+[project]
+name = "infrarenew-backend"
+version = "0.1.0"
+description = "InfraRenew AI backend service"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "fastapi",
+    "pydantic",
+    "uvicorn[standard]",
+    "sqlalchemy",
+    "psycopg[binary]",
+    "crewai",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "httpx",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
