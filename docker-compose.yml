@@ -32,12 +32,23 @@ services:
       - chroma_data:/chroma/chroma
     ports:
       - "8001:8000"
-    # `chromadb/chroma`'s image ships Python (it IS the server process)
-    # but has no guaranteed `curl`/`wget` - `urllib` is guaranteed.
-    # NOT live-verified in this environment (no Docker installed here -
-    # see docs/phases/phase-24-docker/test.md's disclosed limitation).
+    # Real bug found and fixed via a live `docker compose up` run (Phase 24
+    # validation): the `chromadb/chroma` image has neither `python` nor
+    # `curl`/`wget` on PATH (confirmed via `docker exec ... which python3
+    # curl wget` - none found; only `bash`/`sh`+`dash` and the `chroma`
+    # binary itself exist). The previous `python -c ...` healthcheck
+    # failed with "executable file not found", leaving the container
+    # marked unhealthy forever and blocking `backend`'s `depends_on:
+    # condition: service_healthy` gate - even though the real Chroma
+    # server itself was already up and correctly answering requests.
+    # `bash`'s built-in `/dev/tcp` pseudo-device requires no extra binary
+    # and was confirmed live, via `docker exec`, to receive a real `200
+    # OK` from `/api/v2/heartbeat` - but `CMD-SHELL` runs via `/bin/sh`,
+    # which this image symlinks to `dash` (no `/dev/tcp` support), so
+    # `bash` must be invoked explicitly, not relied on as the default
+    # shell.
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/heartbeat')\" || exit 1"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8000 && echo -e 'GET /api/v2/heartbeat HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q '200 OK'"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -63,11 +74,43 @@ services:
       # idempotent (CREATE TABLE IF NOT EXISTS-equivalent) so leaving
       # it on is always safe, never destructive.
       CREATE_TABLES_ON_STARTUP: "true"
-      # Never a real key - V1 has no live LLM API key configured (see
-      # every phase's documentation since Phase 17); passed through
-      # only if the person running this compose file sets it in their
-      # own, untracked .env (see .env.example).
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Real bug found and fixed via a live `docker compose up` run
+      # (Phase 24 validation): `OPENAI_API_KEY: ${OPENAI_API_KEY:-}`
+      # ALWAYS sets the variable inside the container - to an empty
+      # string when unset in the invoking shell - which is NOT the
+      # same as leaving it unset. Confirmed live: an empty-but-present
+      # `OPENAI_API_KEY=""` makes `crewai`'s `create_llm()` eagerly
+      # construct (and fail to construct) a real OpenAI client
+      # *during Agent construction*, raising an uncaught `ImportError`
+      # that crashes the entire Flow before it ever reaches the
+      # established, tested "Crew/LLM failure -> caught -> deterministic
+      # fallback" path (Phase 17) - a materially worse failure mode than
+      # the genuinely unset case, where `create_llm()` defers
+      # construction and the existing, tested fallback behavior holds.
+      # The bare `OPENAI_API_KEY` form (no `:` value) passes the value
+      # through from the shell `docker compose` itself runs in, and -
+      # confirmed live - omits the variable from the container
+      # entirely when that shell doesn't have it set, instead of
+      # setting it empty.
+      OPENAI_API_KEY:
+    # Real gap found via a live `docker compose up` run (Phase 24
+    # validation): the backend Dockerfile's build context is
+    # `./backend`, which cannot reach the repo-root `knowledge/`
+    # directory (outside its context) - so it was never copied into
+    # the image, and the RAG knowledge base had no documents to
+    # ingest in a real container, with no error raised anywhere (an
+    # ingestion step against an empty, real directory would silently
+    # ingest nothing). `app/rag/document_loader.py`'s
+    # `DEFAULT_KNOWLEDGE_DIR` derives its path from `__file__`'s
+    # location, which resolves to exactly `/knowledge` inside this
+    # image's real filesystem layout (`/app/app/rag/document_loader.py`
+    # -> parents[3] = `/`) - confirmed live via `docker exec ... python
+    # -c "from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR;
+    # print(DEFAULT_KNOWLEDGE_DIR)"`. Mounting the real, repo-root
+    # `knowledge/` directory there, read-only, makes it usable with no
+    # code change.
+    volumes:
+      - ./knowledge:/knowledge:ro
     ports:
       - "8000:8000"
 
@@ -83,5 +126,21 @@ services:
       # compose network - the browser never talks to FastAPI directly
       # (frontend/lib/actions.ts's own documented design).
       BACKEND_URL: http://backend:8000
+      # Real bug found and fixed via a live `docker compose up` run
+      # (Phase 24 validation): Docker automatically sets `HOSTNAME`
+      # inside every container to the container's own hostname (its
+      # short container ID). The Next.js standalone `server.js`
+      # (.next/standalone/server.js) reads `process.env.HOSTNAME` as
+      # its literal bind address when set - so, unset, it was silently
+      # binding to that container-ID hostname's resolved IP (its own
+      # bridge address, e.g. 172.18.0.5) instead of the intended
+      # `0.0.0.0` default. Confirmed live: the host could still reach
+      # port 3000 (Docker's port-publishing forwards to the bridge IP,
+      # which the server WAS listening on), but the container's own
+      # HEALTHCHECK, run via `docker exec` against `127.0.0.1:3000`,
+      # failed with `ECONNREFUSED` every time - the server was never
+      # listening on loopback at all. Explicitly overriding `HOSTNAME`
+      # here forces the intended `0.0.0.0` bind.
+      HOSTNAME: "0.0.0.0"
     ports:
       - "3000:3000"
