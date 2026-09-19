@@ -13,6 +13,7 @@ from app.health import router as health_router
 from app.observability.logging_config import configure_logging
 from app.observability.middleware import ObservabilityMiddleware
 from app.observability.tracing import configure_tracing
+from app.security.security_headers import SecurityHeadersMiddleware
 
 settings = get_settings()
 
@@ -35,6 +36,7 @@ if os.getenv("CREATE_TABLES_ON_STARTUP", "false").lower() == "true":
     Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title=settings.app_name)
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(ObservabilityMiddleware)
 
 app.include_router(health_router)

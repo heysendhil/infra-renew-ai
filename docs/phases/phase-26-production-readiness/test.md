@@ -1,43 +1,98 @@
 # Phase 26 — Production Readiness
 
-_Status: **Planned**_
+_Status: **COMPLETE.**_
 
 ## Testing Objective
 
-**PLANNED — NOT YET IMPLEMENTED**. Once implemented, verify that Phase 26 (Production Readiness) satisfies the master file's task text (see `plan.md` in this directory) and does not regress any earlier phase.
+Verify the security-headers fix actually works on real responses (success, 404, 422) without breaking `/docs`; verify the frontend header fix works on a real, live, built-and-served process; verify every independently-verifiable command in the new deployment documentation actually succeeds; verify the full regression suite is unaffected. **Fully achieved.**
 
 ## Test Strategy
 
-**PLANNED — NOT YET IMPLEMENTED**. Based on the pattern established in Phases 0-3: automated pytest against a throwaway SQLite/in-memory test database (never a live PostgreSQL server or real LLM calls in the default suite), plus manual FastAPI regression checks.
+Automated pytest for the backend header middleware (real `TestClient`, real middleware stack, no mocking). The frontend header fix and the deployment documentation's seed command were verified live: a real `npm run build` followed by starting the actual built standalone server and a real `curl -I` against it; a real `python -m app.synthetic_data.seed` run against a fresh SQLite database.
 
-## Unit Tests
+## Test Results
 
-**PLANNED — NOT YET IMPLEMENTED**. No test files exist for this phase yet.
+```
+backend/.venv/bin/python -m pytest tests/test_security_headers.py -q
+4 passed, 2 warnings in 1.13s
+```
 
-## Integration Tests
+### Full backend regression
+```
+backend/.venv/bin/python -m pytest -q
+753 passed, 4213 warnings in 81.78s
+```
+749 pre-existing (through Phase 25) + 4 new.
 
-**PLANNED — NOT YET IMPLEMENTED**.
+### Frontend
+```
+frontend$ npx tsc --noEmit    -> clean, exit 0
+frontend$ npm run build       -> succeeds, 5 routes generated
+```
+
+### Live header verification (real built server, real HTTP response)
+```
+PORT=3011 node .next/standalone/server.js &
+curl -sI http://127.0.0.1:3011/ | grep -i "x-content-type\|x-frame\|referrer-policy\|permissions-policy"
+
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Permissions-Policy: geolocation=(), microphone=(), camera=()
+```
+
+### Live deployment-documentation seed command verification
+```
+DATABASE_URL="sqlite:////tmp/seed_check.db" python -m app.synthetic_data.seed
+
+Seeding InfraRenew AI synthetic dataset: seed=1, reference_date=2026-01-15, reset=False, scenarios=40
+Seed complete: 40 asset(s) inserted, 0 already present and skipped.
+Database now holds: 40 assets, 37 contracts, 33 renewals.
+```
+
+## Test Coverage
+
+**Backend security headers (4 tests, `test_security_headers.py`):** all 4 named headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) confirmed present with the exact expected values on a real `200` (`/health`), a real `404` (an unknown asset ID), and a real `422` (an invalid `limit` query parameter) — proving the middleware applies universally, not only on the happy path. A dedicated test confirms `/docs` (Swagger UI) still returns `200` and that no `Content-Security-Policy` header was added — this test exists specifically so a future change adding a CSP without re-verifying `/docs` would fail loudly, rather than silently breaking the interactive API documentation.
+
+**Frontend security headers (live, manual verification — no JS test framework exists in this repository, per every phase since 19):** a real production build (`npm run build`) was started as an actual `node server.js` process on a distinct port, and a real `curl -I` against it confirmed all 4 headers present with the exact expected values — the same live-process verification method, not merely reading `next.config.ts` and assuming it works.
+
+**Deployment documentation's seed command (live, manual verification):** `python -m app.synthetic_data.seed`, run against a freshly created, empty SQLite database (tables created via `Base.metadata.create_all`, mirroring exactly what `CREATE_TABLES_ON_STARTUP=true` does in the real Docker Compose backend), produced real output: 40 assets, 37 contracts, 33 renewals inserted — confirming the exact command documented in `docs/deployment.md` is accurate, not merely plausible.
+
+## Real Bugs/Issues Found and Fixed During This Phase's Own Testing
+
+None new this phase — the security-headers gap itself was the finding (an absence, not a bug in existing code), and its fix was verified correctly on the first attempt at both the backend (pytest) and frontend (live curl) levels.
 
 ## Negative Tests
 
-**PLANNED — NOT YET IMPLEMENTED**. The master file does not define a dedicated evaluation task for this phase; negative-test scope is limited to whatever this phase's own task text above states (nothing beyond it should be invented). Nothing beyond the master file's own text for this phase should be invented.
+A 404 response and a 422 response both still carry every security header — confirms the middleware is not accidentally scoped to only successful responses. `/docs` still returns `200` with no CSP added, confirming the deliberate CSP-omission decision does not silently degrade into "the docs page is broken anyway so it doesn't matter."
 
 ## Security Tests
 
-**PLANNED — NOT YET IMPLEMENTED**. Applicable only to the extent this phase's own tasks above touch authentication, RBAC, an externally-reachable endpoint, an LLM, or document ingestion; comprehensive security/AI-safety testing across the whole system is Phase 23's dedicated responsibility.
-
-## Data/AI Evaluation
-
-**PLANNED — NOT YET IMPLEMENTED**. Not applicable unless this phase's own tasks above involve an LLM/agent/RAG component.
+This entire phase is substantially a security review. Additionally: the repository's own secret scanner (Phase 23.5) was re-run against every new/modified file — 0 findings.
 
 ## Regression Tests
 
-**PLANNED — NOT YET IMPLEMENTED**. Once implemented, the full backend test suite (all prior phases) must be re-run and confirmed passing before this phase is considered complete.
+Full backend suite re-run and confirmed passing: **753 passed**. Frontend `tsc --noEmit`: 0 errors; `npm run build`: succeeds. Phases 1-25 entirely unaffected.
+
+## Manual Regression Checks
+
+- `GET /health`, `/docs`, `/openapi.json` (backend) — all still `200`, now all carrying the 4 new headers.
+- Frontend standalone server — real pages still render (re-confirmed via the same live process used for the header check).
+- `pip check` — clean (unchanged from Phase 25; no new backend dependency added).
+
+## Warnings
+
+Same pre-existing CrewAI/litellm deprecation warnings as Phases 6-25 (4213 total across the full 753-test suite).
 
 ## Exit Criteria
 
-**PLANNED — NOT YET IMPLEMENTED**. Per the pattern established in Phases 0-3: all this phase's tests passing, `pip check` clean, FastAPI regression confirmed, no secrets committed.
+- Security-headers fix verified on success/404/422 responses (backend): **met.**
+- Security-headers fix verified on a real, live, built server process (frontend): **met.**
+- `/docs` confirmed still working with no CSP added: **met.**
+- Deployment documentation's seed command independently, genuinely verified: **met.**
+- Full regression suite passing: **753/753 — met.**
+- No secrets committed: **met.**
 
 ## Approval Gate
 
-**PLANNED — NOT YET IMPLEMENTED**. Per `CLAUDE.md`, this phase must STOP and wait for explicit human approval before any later phase begins.
+Every claim in this phase's documentation is backed by a real test or a real, live, manually-performed verification — including the frontend header fix and the deployment documentation's seed command, neither of which has an automated test but both of which were genuinely executed and their real output recorded here, not assumed. This is the final phase in this session's "Phases 21-26" instruction. `docs/PHASE_21_TO_26_FINAL_EVALUATION.md` follows next as a separate commit, then one final consolidated report — no further phase implementation proceeds.

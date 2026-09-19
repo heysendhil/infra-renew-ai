@@ -1,0 +1,65 @@
+# InfraRenew AI — Deployment Documentation
+
+_Phase 26, Task 26.3. Describes how to actually run this system, using only what has been built and verified through Phase 25. See `docs/production-architecture.md` (Task 26.2) for the reviewed architecture and its honestly-disclosed gaps this document does not repeat._
+
+## Prerequisites
+
+- Docker Engine + Docker Compose v2 (`docker compose`, not the standalone `docker-compose` v1 binary the compose file's syntax targets). **Not available in the environment this phase was written in** — every instruction below was verified by reproducing its underlying commands outside Docker (see `docs/phases/phase-24-docker/test.md`), never by an actual `docker compose up` run. Treat this document as the correct, intended procedure, not as something this session confirmed end-to-end under real Docker.
+- No `OPENAI_API_KEY` is required to run the application — every phase since 17 has confirmed the deterministic fallback path produces a complete, evidence-based recommendation without one. Set one only if you want to test genuine live Crew/Agent LLM reasoning (never exercised in this project's own history).
+
+## Quick Start
+
+```bash
+git clone <this repository>
+cd infra-renew-ai
+cp .env.example .env   # optional — every default already works with none of this set
+docker compose up --build
+```
+
+This starts, in order (via `depends_on: condition: service_healthy`):
+
+1. `postgres` (real PostgreSQL 16, a named volume for persistence).
+2. `chromadb` (the real ChromaDB server, a named volume for persistence).
+3. `backend` (FastAPI, `CREATE_TABLES_ON_STARTUP=true` — creates `assets`/`contracts`/`renewals` on first boot; safe/idempotent on every subsequent boot against the same volume).
+4. `frontend` (Next.js, reaching `backend` via the compose network's service-name DNS — `BACKEND_URL=http://backend:8000`).
+
+Once up:
+- Frontend: `http://localhost:3000`
+- Backend API docs: `http://localhost:8000/docs`
+- Backend health: `http://localhost:8000/health`
+
+## Seeding Data
+
+Neither the frontend nor the backend ships with any data by default — `assets`/`contracts`/`renewals` genuinely start empty in a fresh Postgres volume. The repository's synthetic-data seed script (`backend/app/synthetic_data/seed.py`, Phase 3) can be run against the running `backend` container's database:
+
+```bash
+docker compose exec backend python -m app.synthetic_data.seed
+```
+
+(This exact command was not run under real Docker in this environment for the same reason noted throughout — Docker is unavailable here. The seed script itself is exercised by this repository's own test suite; running it against a real container's database has not been separately, live-verified.)
+
+## Configuration Reference
+
+All variables are read from the environment at container start (never baked into an image) — see `.env.example` for the full list with safe, non-secret defaults:
+
+| Variable | Consumed by | Default | Notes |
+|---|---|---|---|
+| `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` | `postgres`, `backend` | `infrarenew`/`infrarenew`/`infrarenew` | Change for anything beyond local/demo use — this default is intentionally a known, non-secret placeholder |
+| `DATABASE_URL` | `backend` | built from the 3 vars above, pointing at the `postgres` service | `postgresql+psycopg://...` |
+| `CHROMA_HOST`/`CHROMA_PORT` | `backend` | `chromadb`/`8000` (compose only) | Unset in local dev/tests — falls back to the embedded, file-based ChromaDB client (Phase 11/24) |
+| `CREATE_TABLES_ON_STARTUP` | `backend` | `true` in compose, `false` everywhere else (including every test) | Idempotent; never destructive |
+| `OPENAI_API_KEY` | `backend` | unset | Optional; the deterministic fallback path works correctly without it |
+| `BACKEND_URL` | `frontend` | `http://backend:8000` (compose) / `http://127.0.0.1:8000` (local dev) | Server Actions only — never exposed to the browser |
+
+## Known Deployment Limitations (Disclosed, Not Hidden)
+
+1. **No real authentication.** The frontend sends a fixed `X-User-Role: approver` header for every request (no login UI exists). Do not expose this deployment to untrusted users without first building real authentication — see `docs/production-architecture.md`'s Authentication row.
+2. **No rate limiting.** Any endpoint can be called as fast as the network allows.
+3. **ChromaDB has no authentication of its own** in this compose configuration — anything that can reach its port can query the knowledge base.
+4. **No TLS/HTTPS termination is configured anywhere in this compose file.** A real deployment needs a reverse proxy (e.g. nginx, Caddy, or a cloud load balancer) in front of both `frontend` and `backend` — out of scope for this phase, not built.
+5. **No database backup/restore procedure exists.** The named Postgres volume persists data across container restarts but has no backup strategy.
+6. **This document's own procedure has not been executed end-to-end under real Docker** in the environment it was written in (no Docker installed there) — see `docs/phases/phase-24-docker/understanding.md` and `phase-25-ci-cd/understanding.md` for exactly what was and was not verified, and by what method.
+
+## Rollback
+
+`git revert` the relevant phase commit(s) and `docker compose up --build` again — no database migration exists to roll back (see the Database limitation in `docs/production-architecture.md`), so a schema-changing revert would require manual intervention. No such schema change has occurred since Phase 24's additive `CREATE_TABLES_ON_STARTUP` hook.
