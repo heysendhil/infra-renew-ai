@@ -38,7 +38,7 @@ from app.tools.rag_tool import RAGTool
 # pyproject.toml's [tool.pytest.ini_options] markers list and
 # docs/phases/phase-22-evaluation-framework/understanding.md for what
 # each category means and why this file was classified this way).
-pytestmark = [pytest.mark.flow, pytest.mark.live_llm]
+pytestmark = [pytest.mark.flow, pytest.mark.live_llm, pytest.mark.mcp]
 
 
 REFERENCE_DATE = date(2026, 1, 1)
@@ -78,6 +78,15 @@ def populated_rag_tool():
     client = chromadb.EphemeralClient()
     collection = client.get_or_create_collection(name=f"flow_eval_{uuid.uuid4().hex}")
     ingest_knowledge_directory(collection, DEFAULT_KNOWLEDGE_DIR)
+    return RAGTool(collection_factory=lambda: collection)
+
+
+@pytest.fixture()
+def empty_rag_tool():
+    # Phase 27: isolates the NEW external-storage-platform conflict path
+    # from the pre-existing internal conflicting-policy-documents path.
+    client = chromadb.EphemeralClient()
+    collection = client.get_or_create_collection(name=f"flow_eval_empty_{uuid.uuid4().hex}")
     return RAGTool(collection_factory=lambda: collection)
 
 
@@ -187,6 +196,25 @@ def test_scenario_conflicting_information_flagged_in_final_result(
     result = flow.kickoff(inputs={"asset_id": str(asset.id)})
 
     assert result["conflicting_evidence_detected"] is True
+
+
+def test_scenario_external_mcp_conflict_surfaces_through_the_full_flow_to_safety_notices(
+    db_session: Session, empty_rag_tool: RAGTool
+):
+    # Phase 27, end to end: no internal policy-document conflict
+    # (empty_rag_tool) - only a real, genuine MCP client call to the real
+    # local storage-platform server (SN-STORAGE-002's fixed 91.0
+    # utilization vs. this asset's internal 50.0) - still reaches the
+    # Flow's final, human-facing safety_notices via the same, pre-existing
+    # Phase 23.3 message, unmodified.
+    asset = make_asset(serial_number="SN-STORAGE-002", capacity_utilized=50, capacity_usable=100, capacity_total=100)
+    seed(db_session, asset)
+
+    flow = _build_flow(db_session, empty_rag_tool)
+    result = flow.kickoff(inputs={"asset_id": str(asset.id)})
+
+    assert result["conflicting_evidence_detected"] is True
+    assert "Data conflict detected. Human validation required." in result["safety_notices"]
 
 
 def test_scenario_crew_failure_and_llm_failure_are_genuinely_caught_and_recovered(

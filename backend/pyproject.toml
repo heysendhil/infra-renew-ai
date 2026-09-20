@@ -36,4 +36,5 @@ markers = [
     "e2e: full-stack (FastAPI -> Flow -> Crew -> Agents -> Tools -> DB/ChromaDB -> Recommendation) tests (Task 22.4)",
     "live_llm: tests that genuinely attempt a live LLM call (crew.kickoff()), regardless of outcome - see the LLM Validation Rule in docs/phases/phase-22-evaluation-framework/understanding.md",
     "security: adversarial/safety/authorization-boundary tests",
+    "mcp: tests that genuinely start a real local MCP server subprocess and connect to it (Phase 27) - offline/deterministic, no live LLM or real external cloud credentials needed",
 ]

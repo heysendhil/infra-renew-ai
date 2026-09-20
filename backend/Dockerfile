@@ -26,6 +26,15 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY app ./app
 RUN pip install --no-cache-dir .
+# Phase 27: app/mcp/config.py resolves the real, local storage-platform
+# MCP server script relative to this image's own /app root
+# (parents[2] from app/mcp/config.py) - copied in AFTER pip install,
+# never before: setuptools' flat-layout auto-discovery (see the note
+# above `app/` must be present before pip install) breaks with
+# "Multiple top-level packages discovered" the moment a second
+# top-level directory exists alongside app/ at install time - a real
+# failure found and fixed via an actual `docker build` of this image.
+COPY mcp_servers ./mcp_servers
 
 # No credential/secret is ever baked into the image - DATABASE_URL,
 # CHROMA_HOST/CHROMA_PORT, OPENAI_API_KEY, CREATE_TABLES_ON_STARTUP

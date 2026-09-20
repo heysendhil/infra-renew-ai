@@ -10,7 +10,7 @@ from the actual knowledge/ documents - genuine retrieval, not mocked,
 # pyproject.toml's [tool.pytest.ini_options] markers list and
 # docs/phases/phase-22-evaluation-framework/understanding.md for what
 # each category means and why this file was classified this way).
-pytestmark = [pytest.mark.integration]
+pytestmark = [pytest.mark.integration, pytest.mark.mcp]
 
 same as Phases 11-12.
 """
@@ -65,6 +65,17 @@ def populated_rag_tool():
     client = chromadb.EphemeralClient()
     collection = client.get_or_create_collection(name=f"reco_tool_{uuid.uuid4().hex}")
     ingest_knowledge_directory(collection, DEFAULT_KNOWLEDGE_DIR)
+    return RAGTool(collection_factory=lambda: collection)
+
+
+@pytest.fixture()
+def empty_rag_tool():
+    # Phase 27: isolates the NEW external-storage-platform conflict path
+    # from the pre-existing internal conflicting-policy-documents path
+    # (which the default, populated knowledge base always triggers) -
+    # see test_conflicting_evidence_detected_from_an_external_source_alone.
+    client = chromadb.EphemeralClient()
+    collection = client.get_or_create_collection(name=f"reco_tool_empty_{uuid.uuid4().hex}")
     return RAGTool(collection_factory=lambda: collection)
 
 
@@ -188,6 +199,25 @@ def test_evidence_field_aggregates_missing_evidence_and_conflicts(
     assert "contract" in evidence["risk_missing_evidence_factors"]
     assert "renew_current" in evidence["cost_missing_options"]
     assert evidence["conflicting_evidence_detected"] is True  # real conflicting renewal-notice docs
+
+
+def test_conflicting_evidence_detected_from_an_external_source_alone(
+    empty_rag_tool: RAGTool, db_session: Session
+):
+    # Phase 27: with NO internal policy-document conflict (empty_rag_tool)
+    # a real external-storage-platform disagreement (SN-STORAGE-002's
+    # fixed 91.0 utilization vs. this asset's internal 50.0) is, on its
+    # own, enough to set conflicting_evidence_detected - proving the new
+    # OR-condition genuinely contributes, not just riding along with the
+    # pre-existing policy-document conflict.
+    reco_tool = RenewalRecommendationTool(session_factory=lambda: db_session, rag_tool=empty_rag_tool)
+    asset = make_asset(serial_number="SN-STORAGE-002", capacity_total=100, capacity_usable=100, capacity_utilized=50)
+    seed(db_session, asset)
+
+    result = reco_tool.build_recommendation(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    assert result["evidence"]["conflicting_evidence_detected"] is True
+    assert result["risk"]["capacity"]["external_conflict_detected"] is True
 
 
 def test_assumptions_aggregate_cost_option_assumptions(tool: RenewalRecommendationTool, db_session: Session):

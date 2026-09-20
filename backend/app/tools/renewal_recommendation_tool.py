@@ -173,11 +173,19 @@ class RenewalRecommendationTool(BaseTool):
         cost_options_missing = sorted(
             name for name, option in cost["options"].items() if not option["evidence_available"]
         )
+        # Phase 27: an external-system disagreement (real MCP client call,
+        # RiskAssessmentTool's capacity factor) is an equally real
+        # conflict source alongside the pre-existing internal
+        # conflicting-policy-document case (Phase 11/23.3) - either one
+        # alone is enough to flag conflicting_evidence_detected.
+        external_conflict = risk["risk_factors"]["capacity"].get("external_conflict_detected", False)
         evidence = {
             "risk_missing_evidence_factors": risk["missing_evidence_factors"],
             "cost_missing_options": cost_options_missing,
             "policy_sources": risk["risk_factors"]["policy"]["sources"],
-            "conflicting_evidence_detected": risk["risk_factors"]["policy"]["multiple_sources_conflict_possible"],
+            "conflicting_evidence_detected": (
+                risk["risk_factors"]["policy"]["multiple_sources_conflict_possible"] or external_conflict
+            ),
             "vendor_evidence_available": vendor_info["evidence_available"],
         }
 

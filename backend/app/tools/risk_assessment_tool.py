@@ -31,6 +31,20 @@ and the one topic this knowledge base has a deliberately-conflicting
 document pair for (Phase 11). A future phase could parameterize the
 policy query by asset category/risk topic if broader retrieval is
 needed; this phase does not invent that scope.
+
+Phase 27 addition: the "capacity" factor also deterministically calls
+`ExternalStoragePlatformTool` (a real MCP client connection - see that
+module and `backend/mcp_servers/storage_platform_server.py`) for any
+asset with a `serial_number` the external platform recognizes, and
+flags `external_conflict_detected=True` when the external platform's
+reported utilization disagrees with this project's own internal
+figure by more than `EXTERNAL_UTILIZATION_CONFLICT_THRESHOLD_PERCENT`.
+This is this project's first external-system evidence source - never
+trusted over the internal figure, only cross-checked against it, and
+surfaced through the exact same `conflicting_evidence_detected` /
+"Data conflict detected. Human validation required." path Phase 23.3
+already established for the (internal) conflicting-policy-document
+case - no new message format invented.
 """
 
 import uuid
@@ -45,6 +59,7 @@ from app.db.session import SessionLocal
 from app.tools.asset_inventory_tool import AssetInventoryTool
 from app.tools.capacity_tool import CapacityTool
 from app.tools.contract_tool import ContractTool
+from app.tools.external_storage_platform_tool import ExternalStoragePlatformTool
 from app.tools.rag_tool import RAGTool
 from app.tools.renewal_monitoring_tool import RenewalMonitoringTool
 from app.tools.vendor_tool import VendorTool
@@ -57,6 +72,13 @@ except ImportError as exc:  # pragma: no cover
 # A design decision, not a master-file requirement: the utilization
 # percentage above which capacity is treated as a high-risk factor.
 HIGH_UTILIZATION_THRESHOLD_PERCENT = 85.0
+
+# A design decision, not a master-file requirement: how far the external
+# storage platform's reported utilization must diverge from this
+# project's own internal figure before it is flagged as a genuine
+# conflict (vs. ordinary measurement/timing noise between two real,
+# independent sources).
+EXTERNAL_UTILIZATION_CONFLICT_THRESHOLD_PERCENT = 10.0
 
 POLICY_QUERY = "minimum notice period required before contract renewal deadline"
 
@@ -98,11 +120,13 @@ class RiskAssessmentTool(BaseTool):
     _renewal_tool: RenewalMonitoringTool = PrivateAttr()
     _vendor_tool: VendorTool = PrivateAttr()
     _rag_tool: RAGTool = PrivateAttr()
+    _external_storage_tool: ExternalStoragePlatformTool = PrivateAttr()
 
     def __init__(
         self,
         session_factory: Callable[[], Session] = SessionLocal,
         rag_tool: RAGTool | None = None,
+        external_storage_tool: ExternalStoragePlatformTool | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -113,6 +137,7 @@ class RiskAssessmentTool(BaseTool):
         self._renewal_tool = RenewalMonitoringTool(session_factory=session_factory)
         self._vendor_tool = VendorTool(session_factory=session_factory)
         self._rag_tool = rag_tool if rag_tool is not None else RAGTool()
+        self._external_storage_tool = external_storage_tool if external_storage_tool is not None else ExternalStoragePlatformTool()
 
     def assess_risk(self, db: Session, asset_id: uuid.UUID, reference_date: date | None = None) -> dict | None:
         asset = self._asset_tool.get_asset_details(db, asset_id)
@@ -123,7 +148,7 @@ class RiskAssessmentTool(BaseTool):
             "asset_context": self._asset_context_factor(asset),
             "business_criticality": self._business_criticality_factor(asset),
             "lifecycle": self._lifecycle_factor(db, asset_id, asset),
-            "capacity": self._capacity_factor(db, asset_id),
+            "capacity": self._capacity_factor(db, asset_id, asset.get("serial_number")),
             "contract": self._contract_factor(db, asset_id),
             "renewal_timing": self._renewal_timing_factor(db, asset_id, reference_date or date.today()),
             "vendor_state": self._vendor_state_factor(db, asset["vendor"]),
@@ -170,19 +195,49 @@ class RiskAssessmentTool(BaseTool):
             "evidence_available": True,
         }
 
-    def _capacity_factor(self, db: Session, asset_id: uuid.UUID) -> dict:
+    def _capacity_factor(self, db: Session, asset_id: uuid.UUID, serial_number: str | None) -> dict:
         utilization = self._capacity_tool.get_utilization(db, asset_id)
-        if utilization is None or not utilization["evidence_available"]:
+        internal_evidence_available = utilization is not None and utilization["evidence_available"]
+        internal_pct = utilization["utilization_percent"] if internal_evidence_available else None
+
+        external = self._external_storage_platform_factor(serial_number)
+        external_conflict_detected = (
+            internal_pct is not None
+            and external["evidence_available"]
+            and abs(internal_pct - external["utilization_percent"]) > EXTERNAL_UTILIZATION_CONFLICT_THRESHOLD_PERCENT
+        )
+
+        if not internal_evidence_available:
             return {
                 "utilization_percent": None,
                 "is_high_utilization": None,
                 "evidence_available": False,
+                "external_storage_platform": external,
+                "external_conflict_detected": external_conflict_detected,
             }
-        pct = utilization["utilization_percent"]
         return {
-            "utilization_percent": pct,
-            "is_high_utilization": pct >= HIGH_UTILIZATION_THRESHOLD_PERCENT,
+            "utilization_percent": internal_pct,
+            "is_high_utilization": internal_pct >= HIGH_UTILIZATION_THRESHOLD_PERCENT,
             "evidence_available": True,
+            "external_storage_platform": external,
+            "external_conflict_detected": external_conflict_detected,
+        }
+
+    def _external_storage_platform_factor(self, serial_number: str | None) -> dict:
+        """Phase 27: a real, deterministic MCP client call - see
+        `app/tools/external_storage_platform_tool.py`. Never invents a
+        value: no serial number, no platform record, or a genuine
+        connection failure all honestly report `evidence_available:
+        False`, exactly like every other factor in this Tool."""
+        if not serial_number:
+            return {"evidence_available": False, "utilization_percent": None}
+        result = self._external_storage_tool._run(serial_number=serial_number)
+        if not result.get("evidence_available"):
+            return {"evidence_available": False, "utilization_percent": None}
+        return {
+            "evidence_available": True,
+            "vendor": result.get("vendor"),
+            "utilization_percent": result.get("utilization_percent"),
         }
 
     def _contract_factor(self, db: Session, asset_id: uuid.UUID) -> dict:

@@ -15,6 +15,7 @@ from app.agents.capacity_agent import (
     build_capacity_task,
 )
 from app.tools.capacity_tool import CapacityTool
+from app.tools.external_storage_platform_tool import ExternalStoragePlatformTool
 
 import pytest
 
@@ -23,7 +24,7 @@ import pytest
 # pyproject.toml's [tool.pytest.ini_options] markers list and
 # docs/phases/phase-22-evaluation-framework/understanding.md for what
 # each category means and why this file was classified this way).
-pytestmark = [pytest.mark.agent]
+pytestmark = [pytest.mark.agent, pytest.mark.mcp]
 
 
 
@@ -38,8 +39,12 @@ def test_agent_has_required_role_and_never_invent_goal():
 def test_agent_is_wired_to_a_real_capacity_tool():
     agent = build_capacity_agent()
 
-    assert len(agent.tools) == 1
+    # Phase 27: the Capacity Agent also carries a real, additional
+    # ExternalStoragePlatformTool (MCP) - CapacityTool remains its first,
+    # primary tool, unchanged.
+    assert len(agent.tools) == 2
     assert isinstance(agent.tools[0], CapacityTool)
+    assert isinstance(agent.tools[1], ExternalStoragePlatformTool)
 
 
 def test_task_bound_to_agent_with_structured_output():

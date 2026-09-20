@@ -25,7 +25,7 @@ from app.tools.risk_assessment_tool import HIGH_UTILIZATION_THRESHOLD_PERCENT, R
 # pyproject.toml's [tool.pytest.ini_options] markers list and
 # docs/phases/phase-22-evaluation-framework/understanding.md for what
 # each category means and why this file was classified this way).
-pytestmark = [pytest.mark.integration]
+pytestmark = [pytest.mark.integration, pytest.mark.mcp]
 
 
 REFERENCE_DATE = date(2026, 1, 1)
@@ -139,6 +139,71 @@ def test_capacity_factor_missing_data_reports_unavailable_not_fabricated(tool: R
     assert factor["utilization_percent"] is None
     assert factor["is_high_utilization"] is None
     assert "capacity" in result["missing_evidence_factors"]
+
+
+# --- Phase 27: external storage-platform MCP cross-check ------------------
+
+
+def test_capacity_factor_detects_a_real_external_conflict(tool: RiskAssessmentTool, db_session: Session):
+    # SN-STORAGE-002's real, fixed external utilization (91.0, see
+    # mcp_servers/storage_platform_server.py) deliberately disagrees with
+    # this asset's internal figure - a genuine, deterministic MCP client
+    # call, not a mock.
+    asset = make_asset(
+        serial_number="SN-STORAGE-002", capacity_total=100, capacity_usable=100, capacity_utilized=50
+    )
+    seed(db_session, asset)
+
+    result = tool.assess_risk(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    factor = result["risk_factors"]["capacity"]
+    assert factor["utilization_percent"] == 50.0
+    assert factor["external_storage_platform"]["evidence_available"] is True
+    assert factor["external_storage_platform"]["utilization_percent"] == 91.0
+    assert factor["external_conflict_detected"] is True
+
+
+def test_capacity_factor_no_conflict_when_external_and_internal_agree(tool: RiskAssessmentTool, db_session: Session):
+    # SN-STORAGE-001's real external utilization is 62.5 - close enough
+    # to an internal value of 60.0 that this is not flagged a conflict.
+    asset = make_asset(
+        serial_number="SN-STORAGE-001", capacity_total=100, capacity_usable=100, capacity_utilized=60
+    )
+    seed(db_session, asset)
+
+    result = tool.assess_risk(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    factor = result["risk_factors"]["capacity"]
+    assert factor["external_storage_platform"]["evidence_available"] is True
+    assert factor["external_conflict_detected"] is False
+
+
+def test_capacity_factor_no_external_evidence_when_asset_has_no_serial_number(
+    tool: RiskAssessmentTool, db_session: Session
+):
+    asset = make_asset(serial_number=None, capacity_total=100, capacity_usable=100, capacity_utilized=50)
+    seed(db_session, asset)
+
+    result = tool.assess_risk(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    factor = result["risk_factors"]["capacity"]
+    assert factor["external_storage_platform"]["evidence_available"] is False
+    assert factor["external_conflict_detected"] is False
+
+
+def test_capacity_factor_no_external_evidence_when_serial_number_is_unrecognized(
+    tool: RiskAssessmentTool, db_session: Session
+):
+    asset = make_asset(
+        serial_number="SN-NOT-MONITORED", capacity_total=100, capacity_usable=100, capacity_utilized=50
+    )
+    seed(db_session, asset)
+
+    result = tool.assess_risk(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    factor = result["risk_factors"]["capacity"]
+    assert factor["external_storage_platform"]["evidence_available"] is False
+    assert factor["external_conflict_detected"] is False
 
 
 def test_contract_and_renewal_timing_factors_reflect_real_contract(tool: RiskAssessmentTool, db_session: Session):
