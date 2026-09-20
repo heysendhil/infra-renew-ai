@@ -84,3 +84,15 @@ Same pre-existing CrewAI/litellm deprecation warnings as Phases 6-20 (2869 total
 ## Approval Gate
 
 Phase 21 is implemented and tested to the full extent possible - and, unusually, has no structural-only gap of its own, since every log line and every span it produces reflects genuinely real work, including the one LLM-related span that will always show a real failure in this environment. Two real implementation bugs were found and fixed during this phase's own testing before being marked complete. Proceeding to Phase 22 next, per this session's explicit instruction not to pause between phases.
+
+## Validation Pass — 2026-09-20
+
+A dedicated Phases 21–26 validation pass re-ran all 26 pre-existing observability tests (26/26 passing) and, per its own rule to fix a genuine defect only when necessary to make an existing requirement actually hold, found and fixed a **third real bug**, beyond the two already documented above:
+
+**`log_event()` never redacted its own `message` parameter.** `redact()` was (and remains) correctly applied to every *structured field* (`request_id`, `error`, `status`, ...), but the human-readable `message` string passed straight to `logging.Logger.log()` bypassed redaction entirely. Confirmed live: a `message` containing a real secret-shaped credential assignment (the same synthetic shape `test_observability.py`'s own existing fixtures use) was emitted completely unredacted in the JSON output's `message` field — a real, direct violation of Task 21.1's "Never log secrets," even though no *current* call site in this codebase happened to construct a message this way (verified by inspecting every `log_event(message=f"...")` call site — exactly one exists, `app/mcp/client.py`, and it only interpolates a fixed, allowlisted tool name, never a credential).
+
+**Fix**: a new `redact_message()` function applies `SECRET_VALUE_PATTERN` as a substring substitution (not `redact()`'s whole-value replacement, which would destroy a message's non-secret diagnostic prefix) to `message` before it reaches the logger. Verified live: `"failed: api_key=sk-..."` → `"failed: ***REDACTED***"`, while the load-bearing diagnostic `"OPENAI_API_KEY is required"` (the exact message this project has depended on being legible since Phase 17) passes through completely unchanged — confirmed not to regress the original Task 21.1 finding.
+
+**2 new tests added** (`test_log_event_redacts_a_secret_embedded_directly_in_the_message_field`, `test_log_event_never_masks_a_message_that_only_names_a_key`) — both genuinely passing. Full observability suite: **28/28 passing** (26 pre-existing + 2 new). Full backend regression, from a clean Phase 21–26-only tree (Phase 27's in-progress, unrelated work was stashed for the duration of this check): **755/755 passing** (753 baseline + these 2 new tests), zero regressions.
+
+**OpenTelemetry**: re-confirmed `ConsoleSpanExporter` only — no OTLP/Jaeger/Tempo or other external backend is configured anywhere. **Local instrumentation validated; external telemetry backend not validated** (none exists to validate).

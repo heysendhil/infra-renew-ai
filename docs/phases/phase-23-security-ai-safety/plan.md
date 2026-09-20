@@ -92,3 +92,7 @@ Phase 23 is implemented and tested to the full extent possible without a live LL
 ## Expected Deliverables — Delivered
 
 4 new security modules, 4 new test files (38 new tests), a real repository-wide secret scan with a documented, minimal allowlist, a live-verified authorization boundary (both via `TestClient` and a real running server), and a frontend fix keeping the existing UI functional under the new backend requirement.
+
+## Validation Pass — 2026-09-20
+
+Re-validated, no code changes needed for this phase. A deeper secret-scanning check (full git history, not just the current tree) was performed as part of this pass and found nothing beyond what was already known and allowlisted. See `test.md`/`understanding.md` for evidence.

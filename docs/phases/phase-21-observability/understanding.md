@@ -94,3 +94,7 @@ Phases 1-20 (all complete and approved). Directly instruments `InfraRenewFlow` (
 ## Future Considerations
 
 If a future phase needs spans exported to a real collector (Jaeger, an OTLP endpoint, etc.), swap `ConsoleSpanExporter` for an OTLP exporter in `configure_tracing()` - the rest of this phase's instrumentation needs no change. If a future phase adds a real LLM API key, the `crew.kickoff` span's status should be re-verified against a genuinely successful call for the first time.
+
+## Validation Pass — 2026-09-20
+
+**Implementation status**: unchanged, confirmed still complete, with one addition — a third real redaction gap (`message` bypassing `redact()`) found and fixed; see `test.md`'s "Validation Pass" section for full detail. **Validation status**: 28/28 observability tests passing (26 pre-existing + 2 new); full backend regression 755/755 (753 baseline + the 2 new tests), zero regressions. **Environment limitations**: unchanged — `ConsoleSpanExporter` only, no external telemetry backend configured or validated. **Known gaps**: none newly found beyond the fixed defect.

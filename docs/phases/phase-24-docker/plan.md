@@ -99,3 +99,7 @@ Phase 24 implements everything the master file specifies for Tasks 24.1, 24.2, a
 ## Expected Deliverables — Delivered
 
 2 Dockerfiles + `.dockerignore` files, a 4-service `docker-compose.yml` (now live-validated, with 4 real fixes), a `.env.example`, 2 real additive backend code changes (ChromaDB HTTP client support, guarded startup table creation) with 6 new passing tests, and a genuine, complete `docker compose up` run exercising the full application end to end.
+
+## Validation Pass — 2026-09-20 (Reproducibility Check)
+
+Re-validated from a completely clean, isolated worktree at the exact committed commit — genuinely rebuilt, brought up, seeded, ingested, investigated, approved, restarted, and shut down. One real, disclosed environment-specific limitation of the validation method itself (Colima's `$HOME`-only default mount scope) was found and worked around, not an application defect. No code changes were required. See `test.md`/`understanding.md` for full evidence.

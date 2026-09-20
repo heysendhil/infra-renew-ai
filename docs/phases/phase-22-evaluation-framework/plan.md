@@ -86,3 +86,7 @@ Phase 22 is implemented and tested to the full extent possible. Every evaluation
 ## Expected Deliverables — Delivered
 
 9 registered pytest markers applied across 61 files, `classify_crew_failure()`, agent evaluation harness + real report, RAG evaluation module, full E2E test, 18 new passing tests.
+
+## Validation Pass — 2026-09-20
+
+Re-validated, no code changes needed. All 9 markers, the failure classifier, the agent evaluation report, and the RAG evaluation module all re-confirmed working against the current tree. See `test.md`/`understanding.md` for evidence.

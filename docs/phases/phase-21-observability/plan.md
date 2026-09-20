@@ -78,3 +78,7 @@ Phase 21 is implemented and tested to the full extent possible, and - uniquely f
 ## Expected Deliverables — Delivered
 
 `app/observability/` package (4 modules), `InfraRenewFlow`/`renewals.py` instrumentation, 26 passing tests.
+
+## Validation Pass — 2026-09-20
+
+A dedicated Phases 21–26 validation pass (documentation/validation only, no new features) found and fixed one genuine defect necessary to make Task 21.1's "Never log secrets" requirement actually hold for every field, not just the structured ones: `log_event()`'s `message` parameter bypassed redaction entirely. Fixed via a new `redact_message()` substring-substitution function; verified the load-bearing `"OPENAI_API_KEY is required"` diagnostic still passes through unredacted, unchanged. 2 new tests added (28/28 observability tests passing); full regression 755/755 (753 + 2), zero regressions. See `test.md` for the full evidence.

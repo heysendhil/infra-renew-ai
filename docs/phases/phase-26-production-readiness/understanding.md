@@ -76,3 +76,7 @@ Phases 1-25 (all complete and approved). Directly reviews and lightly extends th
 ## Future Considerations
 
 If this project proceeds toward real production use (real credentials, real users, real infrastructure data), the 6 limitations above — in roughly the order they matter — are: real authentication, TLS termination, rate limiting, ChromaDB authentication, database backups, and a real migration tool. None of these are appropriate to build speculatively in V1 per `CLAUDE.md`'s own technology-boundary rules; they are recorded here so a future phase inherits an accurate picture, not a false "production ready" claim.
+
+## Validation Pass — 2026-09-20
+
+**Implementation status**: unchanged. **Validation status**: all 12 named review areas independently re-checked against current code/config and classified (IMPLEMENTED+VALIDATED / DOCUMENTED LIMITATION); see `test.md`'s classification table. No documented limitation was found to be a false pass, and no implemented control was found to be non-working. **Environment limitations**: unchanged, all 6 already-named gaps remain genuinely unimplemented. **Known gaps**: none newly found — this pass confirms the existing documentation accurately represents reality, which was its explicit purpose.

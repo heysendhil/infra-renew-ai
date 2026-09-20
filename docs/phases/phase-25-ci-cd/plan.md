@@ -76,3 +76,7 @@ Phase 25 implements the CI workflow the master file specifies, and every step wh
 ## Expected Deliverables — Delivered
 
 A 3-job GitHub Actions workflow (`backend`, `frontend`, `docker-build`) covering every named Task 25.1/25.2 requirement, with every locally-verifiable step actually verified before being written, and both remaining execution gaps explicitly and separately disclosed.
+
+## Validation Pass — 2026-09-20
+
+Docker became available since this phase was first implemented; the `docker-build` job's exact commands were run for real and both succeeded, closing that gap. The remaining gap (no GitHub remote, so no real Actions run) is unchanged and remains honestly disclosed, not fabricated. See `test.md`/`understanding.md`.

@@ -83,3 +83,7 @@ Phases 1-21 (all complete and approved). Directly reuses every Tool/Agent (Phase
 ## Future Considerations
 
 If a future phase adds a real LLM API key, `faithfulness_status()`/`answer_correctness_status()` should be revisited - a genuine LLM-as-judge implementation (Ragas or otherwise) becomes meaningfully usable for the first time, and the Agent evaluation suite's cases could be extended to also assert against genuine live-LLM-generated output, not only the deterministic Tool layer.
+
+## Validation Pass — 2026-09-20
+
+**Implementation status**: unchanged, confirmed complete. **Validation status**: all 9 test-category markers re-confirmed genuinely selecting/deselecting against the current 755-test suite (see `test.md`); core evaluation test files re-run directly (15/15 passing). **Environment limitations**: unchanged — no live LLM API key, Ragas genuinely not installed. **Known gaps**: none newly found.

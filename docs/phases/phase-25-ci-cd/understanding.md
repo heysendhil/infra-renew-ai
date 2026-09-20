@@ -66,4 +66,8 @@ Phase 24 (Docker) — commit `81698a9`; directly reuses both Dockerfiles unmodif
 
 ## Future Considerations
 
-If this repository is ever connected to a real GitHub remote, the very first, most valuable action is pushing a branch and observing this workflow's real first run — that would be the first genuine confirmation that the GitHub-hosted runner environment (not just this local approximation) actually satisfies every step. The same applies to the `docker-build` job once Docker becomes available in whatever environment eventually runs this workflow for real.
+If this repository is ever connected to a real GitHub remote, the very first, most valuable action is pushing a branch and observing this workflow's real first run — that would be the first genuine confirmation that the GitHub-hosted runner environment (not just this local approximation) actually satisfies every step.
+
+## Validation Pass — 2026-09-20
+
+**Implementation status**: unchanged. **Validation status**: Docker has since become available in this environment - the `docker-build` job's exact two commands were run for real, character-for-character, and both succeeded (see `test.md`). Every other referenced command was re-confirmed against the current tree. **Environment limitations**: this repository still has no `git remote` configured, so the workflow as a whole has never run under real GitHub Actions - this remains true and is not claimed otherwise. **Known gaps**: none newly found; the Docker-build local-execution gap is now closed.

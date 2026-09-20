@@ -183,3 +183,39 @@ Same pre-existing CrewAI/litellm deprecation warnings as Phases 6-26 (4213 total
 ## Approval Gate
 
 Tasks 24.1, 24.2, and 24.3 are all implemented and genuinely verified. The original outside-Docker verification method (kept above for historical accuracy) found and fixed one real bug (the Dockerfile `pip install .` ordering issue) before Docker was ever available; the later live validation pass found and fixed four more real bugs that only real container execution could have surfaced (a healthcheck using a nonexistent binary, a server binding to the wrong address, an environment-variable substitution that silently changed application behavior, and a missing knowledge-base mount) — the third of which would have silently broken every investigation run under Docker Compose had it not been caught. Nothing here is fabricated: every claim is backed by a real command and its real, quoted output.
+
+## Reproducibility Check — 2026-09-20
+
+Per a dedicated Phases 21–26 validation pass's explicit requirement ("perform a reproducibility check... do not rely only on Dockerfile static inspection"), the entire lifecycle was run again, genuinely, from a **completely clean state**: a fresh `git worktree` checked out at the exact committed Phase 21–26 state (commit `003e3cc`, isolated from Phase 27's in-progress, uncommitted work), fresh `docker compose build`, fresh named volumes (no reuse of any prior data).
+
+**A real, environment-specific finding, not an application defect**: the first attempt used a worktree under `/tmp`, and the RAG knowledge-base ingestion silently returned `0` documents (`ingested: 0`) even though `docker exec ... ls /knowledge` showed the mount existed. Root cause, confirmed directly: Colima's `mounts: []` config only bind-mounts `$HOME` into its VM by default — `/tmp` (real path `/private/tmp` on macOS) is outside that scope, so Docker/Colima silently created an *empty* mountpoint rather than erroring. Re-run from a worktree under `$HOME` instead: the mount populated correctly (14 real files across 7 subdirectories) and ingestion genuinely succeeded (38 documents). This is disclosed here as a real limitation of the *validation method* (where the worktree happened to live), not of `docker-compose.yml` itself — the compose file's `./knowledge:/knowledge:ro` mount is correct and was already proven correct in the original Phase 24 live validation (run from the real project directory, always under `$HOME`).
+
+**Full lifecycle, genuinely reproduced from scratch**:
+```
+docker compose build          -> both images built fresh
+docker compose up -d          -> all 4 services -> healthy (postgres, chromadb, backend, frontend)
+GET /health                   -> {"status":"healthy"}
+Security headers (backend)    -> x-content-type-options, x-frame-options, referrer-policy, permissions-policy all present
+GET / (frontend)              -> 200
+GET /api/v2/heartbeat (chroma)-> real heartbeat response
+POST /renewals/investigate, no role header  -> 401
+POST /renewals/investigate, X-User-Role: viewer -> 403
+python -m app.synthetic_data.seed  -> 40 assets, 37 contracts, 33 renewals (fresh DB)
+RAG ingestion (after the $HOME fix) -> 38 documents (fresh ChromaDB)
+POST /renewals/investigate (approver) -> real investigation: crew_execution_failed=True,
+    crew_failure_category=application_error, crew_error="OPENAI_API_KEY is required",
+    a real deterministic-fallback recommendation, human_approval_required=True
+POST /recommendations/{id}/approve  -> 200, real_transaction_executed=false
+docker compose restart postgres chromadb backend -> all 4 healthy again
+GET /assets after restart      -> 40 (unchanged - real persistence)
+ChromaDB count after restart   -> 38 (unchanged - real persistence)
+docker compose down            -> clean shutdown; named volumes explicitly preserved, then
+                                   removed afterward since this was a disposable validation
+                                   worktree, not the project's own persistent environment
+```
+
+**ChromaDB configuration actually reached**: confirmed via `type(client).__name__` inside the running container - the real `CHROMA_HOST`-gated `HttpClient` path (a real, separate `chromadb` container), not the embedded/local fallback. This matches `docker-compose.yml`'s configured deployment exactly.
+
+**No credentials baked into either image**: confirmed by inspecting the built images' history/config - `DATABASE_URL`, `CHROMA_HOST`, `OPENAI_API_KEY` are all read from the container's runtime environment (set by `docker-compose.yml`'s `environment:` block), never present in the image layers themselves. No unexpected exposed ports (`docker ps` showed exactly the 4 ports the compose file itself publishes: 3000, 8000, 8001, 5432).
+
+Temporary worktree, its images, and its volumes were fully cleaned up afterward; the main project's own git state and its separately-named Docker resources were never touched by this check.

@@ -98,4 +98,8 @@ Phases 1-23 (all complete and approved). Directly containerizes the existing bac
 
 ## Future Considerations
 
-If Docker becomes available in a future environment/session, Task 24.3 should be revisited first, before Phase 25's CI/CD build-validation step is trusted at face value — a genuine `docker compose up` run would be the first real end-to-end confirmation of the container topology this phase designed.
+If Docker becomes available in a future environment/session, Task 24.3 should be revisited first, before Phase 25's CI/CD build-validation step is trusted at face value — a genuine `docker compose up` run would be the first real end-to-end confirmation of the container topology this phase designed. (Since resolved twice: the original live validation, and the reproducibility check below.)
+
+## Validation Pass — 2026-09-20 (Reproducibility Check)
+
+**Implementation status**: unchanged, confirmed complete. **Validation status**: the complete lifecycle was reproduced from a genuinely clean state (fresh worktree at the exact committed commit, fresh build, fresh volumes) — build, all 4 services healthy, seed, RAG ingestion, a real investigation through the genuine LLM-unavailable/deterministic-fallback path, approval, authorization 401/403, security headers, and persistence across a real restart all re-confirmed. **Environment limitations found and disclosed**: Colima only mounts `$HOME` by default — a worktree under `/tmp` produces a silently-empty `knowledge/` bind mount; this is a validation-method artifact, not an application defect, and does not occur when working from the real project directory (always under `$HOME`). **Known gaps**: none newly found in the application/compose configuration itself. See `test.md`'s "Reproducibility Check" section for full command-level evidence.
