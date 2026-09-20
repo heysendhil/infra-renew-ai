@@ -93,6 +93,18 @@ services:
       # entirely when that shell doesn't have it set, instead of
       # setting it empty.
       OPENAI_API_KEY:
+      # Authentication & Authorization hardening: per-role, shared-
+      # secret bearer tokens (backend/app/security/authorization.py).
+      # Bare form (no `:` value), same reasoning as OPENAI_API_KEY
+      # above - passes through from the invoking shell's own
+      # environment, or omits the variable entirely when unset, never
+      # setting it to an empty string that could otherwise be
+      # mistaken for "configured." An unconfigured role's token is
+      # simply never satisfiable by any real request - this is a
+      # fail-closed default, not an insecure one silently substituted.
+      AUTH_TOKEN_VIEWER:
+      AUTH_TOKEN_ENGINEER:
+      AUTH_TOKEN_APPROVER:
     # Real gap found via a live `docker compose up` run (Phase 24
     # validation): the backend Dockerfile's build context is
     # `./backend`, which cannot reach the repo-root `knowledge/`
@@ -142,5 +154,13 @@ services:
       # listening on loopback at all. Explicitly overriding `HOSTNAME`
       # here forces the intended `0.0.0.0` bind.
       HOSTNAME: "0.0.0.0"
+      # Authentication & Authorization hardening: frontend/lib/actions.ts
+      # sends this as a real `Authorization: Bearer <token>` credential
+      # on every server-initiated mutation - the SAME value the backend
+      # service above expects for its own AUTH_TOKEN_APPROVER, sourced
+      # from one shared `.env` entry so both sides always agree. Bare
+      # form, same fail-closed reasoning as the backend service's own
+      # token variables.
+      AUTH_TOKEN_APPROVER:
     ports:
       - "3000:3000"

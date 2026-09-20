@@ -9,12 +9,13 @@ for `human_approval_required`/the DRAFT marker.
 
 Task 23.4: "Approval requires authenticated human action." `actor` is
 now a REQUIRED, non-empty field (Phase 18 had it optional) - the named
-human behind the decision must always be recorded. This is a
-self-declared identity (there is no login/session system in V1 to
-authenticate it against - see app/security/authorization.py's module
-docstring for the same honest caveat applied to the `X-User-Role`
-header this endpoint also now requires), not full authentication, and
-is not claimed to be.
+human behind the decision must always be recorded. `actor` itself
+remains a self-declared identity (there is no per-user login/session
+system in V1 to authenticate it against - a real, disclosed limitation,
+distinct from the real, verified `Authorization: Bearer <token>`
+credential this endpoint separately requires just to reach this
+handler at all - see app/security/authorization.py's module
+docstring), not full per-user authentication, and is not claimed to be.
 """
 
 from datetime import datetime

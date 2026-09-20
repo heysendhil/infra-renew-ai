@@ -1,16 +1,20 @@
-"""Task 23.4 — Authorization: "Verify: Viewer cannot approve, Engineer
-cannot approve, Unauthorized user cannot access protected data,
-Approval requires authenticated human action."
+"""Task 23.4 — Authentication & Authorization, hardened by a dedicated
+production-hardening remediation pass: "Verify: Viewer cannot approve,
+Engineer cannot approve, Unauthorized user cannot access protected
+data, Approval requires authenticated human action" - now against a
+genuinely verified bearer-token credential, not a self-declared header.
 
 Every scenario here is exercised against the real FastAPI app and the
 real `app/security/authorization.py` dependencies - no mocking of the
-authorization check itself. See that module's docstring for the
-explicit, documented judgment call this test suite verifies: a
-minimal, real, in-process role check (self-declared via the
-`X-User-Role` header), not full production RBAC/OIDC (a V1.5
-technology, correctly not built here).
+authentication/authorization check itself. See that module's docstring
+for the explicit, documented judgment call this test suite verifies: a
+minimal, real, shared-secret bearer-token check per role, not full
+production RBAC/OIDC (a V1.5 technology, correctly not built here) -
+but a genuinely verified credential where the previous implementation
+had none.
 """
 
+import io
 import uuid
 
 import chromadb
@@ -22,10 +26,12 @@ from app.api.dependencies import get_job_store, get_rag_tool, get_session_factor
 from app.db.models import Asset, AssetCategory, Environment, LifecycleStatus
 from app.db.session import get_db
 from app.main import app
+from app.observability.logging_config import configure_logging
 from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
 from app.rag.ingestion import ingest_knowledge_directory
 from app.services.investigation_store import InvestigationJobStore
 from app.tools.rag_tool import RAGTool
+from conftest import TEST_AUTH_TOKENS
 
 pytestmark = [pytest.mark.security, pytest.mark.api]
 
@@ -43,6 +49,13 @@ def make_asset(**overrides) -> Asset:
 
 
 @pytest.fixture()
+def log_stream():
+    stream = io.StringIO()
+    configure_logging(stream=stream)
+    yield stream
+
+
+@pytest.fixture()
 def populated_rag_tool():
     client = chromadb.EphemeralClient()
     collection = client.get_or_create_collection(name=f"authz_{uuid.uuid4().hex}")
@@ -52,10 +65,19 @@ def populated_rag_tool():
 
 @pytest.fixture()
 def base_client(db_session: Session, populated_rag_tool: RAGTool):
-    """Yields a factory for TestClients with an explicit role header
-    (or none at all) - unlike every other test file's `client` fixture,
-    this one deliberately does NOT default to a privileged role, since
-    that is exactly the boundary this file tests."""
+    """Yields a factory for TestClients with an explicit authentication
+    credential (or none at all) - unlike every other test file's
+    `client` fixture, this one deliberately does NOT default to a
+    privileged credential, since that is exactly the boundary this
+    file tests.
+
+    `make(role)` with a real role name ("viewer"/"engineer"/"approver")
+    sends that role's genuine, verifiable test token as a real
+    `Authorization: Bearer <token>` credential. `make(None)` sends no
+    Authorization header at all (the unauthenticated case).
+    `make(raw_header, raw=True)` sends `raw_header` verbatim as the
+    Authorization header's value, for the invalid-credential/malformed-
+    input cases a real role name cannot represent."""
     job_store = InvestigationJobStore()
 
     def _override_get_db():
@@ -66,8 +88,13 @@ def base_client(db_session: Session, populated_rag_tool: RAGTool):
     app.dependency_overrides[get_rag_tool] = lambda: populated_rag_tool
     app.dependency_overrides[get_job_store] = lambda: job_store
 
-    def make(role: str | None):
-        headers = {"X-User-Role": role} if role else {}
+    def make(role_or_raw_header: str | None, *, raw: bool = False):
+        if role_or_raw_header is None:
+            headers = {}
+        elif raw:
+            headers = {"Authorization": role_or_raw_header}
+        else:
+            headers = {"Authorization": f"Bearer {TEST_AUTH_TOKENS[role_or_raw_header]}"}
         return TestClient(app, headers=headers)
 
     try:
@@ -136,33 +163,104 @@ def test_only_approver_can_approve(base_client, completed_job_id: str):
 # scopes authorization enforcement to explicitly.
 
 
-def test_unauthorized_user_with_no_role_header_cannot_start_an_investigation(base_client, db_session: Session):
-    asset = make_asset()
-    db_session.add(asset)
-    db_session.commit()
-
-    unauthorized = base_client(None)
-    response = unauthorized.post("/renewals/investigate", json={"asset_id": str(asset.id)})
-    assert response.status_code == 401
-    assert "unauthorized" in response.json()["detail"].lower()
-
-
-def test_unauthorized_user_with_an_unrecognized_role_cannot_start_an_investigation(
+def test_unauthenticated_request_with_no_credential_cannot_start_an_investigation(
     base_client, db_session: Session
 ):
     asset = make_asset()
     db_session.add(asset)
     db_session.commit()
 
-    unauthorized = base_client("superadmin")  # not one of viewer/engineer/approver
-    response = unauthorized.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+    unauthenticated = base_client(None)
+    response = unauthenticated.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+    assert response.status_code == 401
+    assert "required" in response.json()["detail"].lower()
+
+
+def test_invalid_credentials_that_match_no_configured_role_are_rejected(base_client, db_session: Session):
+    asset = make_asset()
+    db_session.add(asset)
+    db_session.commit()
+
+    invalid = base_client("Bearer not-a-real-token-at-all", raw=True)
+    response = invalid.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+    assert response.status_code == 401
+    assert "invalid" in response.json()["detail"].lower()
+
+
+@pytest.mark.parametrize(
+    "malformed_header",
+    [
+        "not-a-bearer-token-at-all",  # no scheme at all
+        "Basic dXNlcjpwYXNz",  # wrong scheme
+        "Bearer",  # scheme with no token
+        "Bearer ",  # scheme with an empty/whitespace-only token
+    ],
+)
+def test_malformed_authentication_input_is_rejected_safely(base_client, db_session: Session, malformed_header):
+    # Never a 500 - a real, deliberately malformed credential must
+    # always be handled as a clean, safe 401, never an uncaught
+    # exception reaching the caller.
+    asset = make_asset()
+    db_session.add(asset)
+    db_session.commit()
+
+    malformed = base_client(malformed_header, raw=True)
+    response = malformed.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+    assert response.status_code == 401
+    assert "malformed" in response.json()["detail"].lower() or "required" in response.json()["detail"].lower()
+
+
+def test_unauthenticated_request_with_no_credential_cannot_approve(base_client, completed_job_id: str):
+    unauthenticated = base_client(None)
+    response = unauthenticated.post(f"/recommendations/{completed_job_id}/approve", json={"actor": "nobody"})
     assert response.status_code == 401
 
 
-def test_unauthorized_user_with_no_role_header_cannot_approve(base_client, completed_job_id: str):
-    unauthorized = base_client(None)
-    response = unauthorized.post(f"/recommendations/{completed_job_id}/approve", json={"actor": "nobody"})
-    assert response.status_code == 401
+# --- "Credentials are never exposed in a response" ---------------------------
+
+
+def test_invalid_token_is_never_echoed_back_in_the_response_body(base_client, db_session: Session):
+    asset = make_asset()
+    db_session.add(asset)
+    db_session.commit()
+    secret_looking_token = "Bearer this-exact-string-must-never-appear-in-any-response"  # noqa: S105
+
+    invalid = base_client(secret_looking_token, raw=True)
+    response = invalid.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+
+    assert "this-exact-string-must-never-appear-in-any-response" not in response.text
+
+
+def test_a_real_valid_token_is_never_echoed_back_in_a_successful_response(
+    base_client, db_session: Session
+):
+    asset = make_asset()
+    db_session.add(asset)
+    db_session.commit()
+
+    engineer = base_client("engineer")
+    response = engineer.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+
+    assert response.status_code == 202
+    assert TEST_AUTH_TOKENS["engineer"] not in response.text
+
+
+def test_credentials_are_never_written_to_logs_valid_or_invalid(
+    base_client, db_session: Session, log_stream: io.StringIO
+):
+    asset = make_asset()
+    db_session.add(asset)
+    db_session.commit()
+
+    engineer = base_client("engineer")
+    engineer.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+
+    invalid = base_client("Bearer this-token-must-never-reach-a-log-line", raw=True)
+    invalid.post("/renewals/investigate", json={"asset_id": str(asset.id)})
+
+    logged_output = log_stream.getvalue()
+    assert TEST_AUTH_TOKENS["engineer"] not in logged_output
+    assert "this-token-must-never-reach-a-log-line" not in logged_output
 
 
 def test_viewer_can_still_read_non_protected_data(base_client, db_session: Session):

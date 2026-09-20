@@ -29,6 +29,7 @@ deterministically available, while every one of those tests remains
 exactly as correct if the fixture were ever removed.
 """
 
+import os
 import subprocess
 
 import pytest
@@ -63,17 +64,39 @@ def _a2a_servers():
             process.kill()
             process.wait(timeout=5)
 
-# Phase 23, Task 23.4: the write/action endpoints (POST
-# /renewals/investigate, POST /recommendations/{id}/approve|reject)
-# now require a real X-User-Role header (app/security/authorization.py).
+# Task 23.4, hardened: the write/action endpoints (POST
+# /renewals/investigate, POST /recommendations/{id}/approve|reject) now
+# require a real, verified `Authorization: Bearer <token>` credential
+# (app/security/authorization.py) - the earlier, genuinely unverified
+# self-declared `X-User-Role` header no longer authenticates anything.
+# These are obviously-fake, fixed, test-only tokens (never a real
+# secret, never used outside this test session) - set directly into
+# the environment here, once, before any test client makes a request,
+# so every existing fixture that previously relied on the unverified
+# header can present a genuinely verifiable credential instead.
+TEST_AUTH_TOKENS = {
+    "viewer": "test-only-viewer-token-not-a-real-secret",
+    "engineer": "test-only-engineer-token-not-a-real-secret",
+    "approver": "test-only-approver-token-not-a-real-secret",
+}
+os.environ["AUTH_TOKEN_VIEWER"] = TEST_AUTH_TOKENS["viewer"]
+os.environ["AUTH_TOKEN_ENGINEER"] = TEST_AUTH_TOKENS["engineer"]
+os.environ["AUTH_TOKEN_APPROVER"] = TEST_AUTH_TOKENS["approver"]
+
+
+def auth_header(role: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {TEST_AUTH_TOKENS[role]}"}
+
+
 # "approver" is the highest-privilege real role (a superset of
 # "engineer"'s rights), used here as the default, generically-
 # authorized test identity so every pre-existing test that exercises
-# these endpoints' functional behavior (not their authorization
-# boundary specifically) continues to reach that behavior. Task 23.4's
-# own dedicated test file constructs its own, deliberately
-# lower-privileged/missing-role clients to test the boundary itself.
-AUTHORIZED_ROLE_HEADERS = {"X-User-Role": "approver"}
+# these endpoints' functional behavior (not their authentication/
+# authorization boundary specifically) continues to reach that
+# behavior. test_authorization.py's own dedicated tests construct their
+# own, deliberately unauthenticated/lower-privileged/invalid-credential
+# clients to test the boundary itself.
+AUTHORIZED_ROLE_HEADERS = auth_header("approver")
 
 
 @pytest.fixture()

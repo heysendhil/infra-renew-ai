@@ -49,11 +49,12 @@ All variables are read from the environment at container start (never baked into
 | `CHROMA_HOST`/`CHROMA_PORT` | `backend` | `chromadb`/`8000` (compose only) | Unset in local dev/tests — falls back to the embedded, file-based ChromaDB client (Phase 11/24) |
 | `CREATE_TABLES_ON_STARTUP` | `backend` | `true` in compose, `false` everywhere else (including every test) | Idempotent; never destructive |
 | `OPENAI_API_KEY` | `backend` | unset | Optional; the deterministic fallback path works correctly without it |
+| `AUTH_TOKEN_VIEWER`/`AUTH_TOKEN_ENGINEER`/`AUTH_TOKEN_APPROVER` | `backend` (all 3); `frontend` (`AUTH_TOKEN_APPROVER` only) | unset | **Required for real use.** Per-role shared-secret bearer tokens (`backend/app/security/authorization.py`) — a caller must present the matching one as `Authorization: Bearer <token>` to authenticate as that role. Unset means no request can authenticate at all (fail-closed, never an insecure default) |
 | `BACKEND_URL` | `frontend` | `http://backend:8000` (compose) / `http://127.0.0.1:8000` (local dev) | Server Actions only — never exposed to the browser |
 
 ## Known Deployment Limitations (Disclosed, Not Hidden)
 
-1. **No real authentication.** The frontend sends a fixed `X-User-Role: approver` header for every request (no login UI exists). Do not expose this deployment to untrusted users without first building real authentication — see `docs/production-architecture.md`'s Authentication row.
+1. **No per-user authentication.** Every write/action request now requires a real, verified bearer token (`AUTH_TOKEN_VIEWER`/`AUTH_TOKEN_ENGINEER`/`AUTH_TOKEN_APPROVER` — see the Configuration Reference above), but it is one shared secret per role, not per-user identity; the frontend sends its one configured approver token for every user (no login UI exists). Do not expose this deployment to untrusted users without first building real per-user authentication (RBAC/OIDC, V1.5) — see `docs/production-architecture.md`'s Authentication row.
 2. **No rate limiting.** Any endpoint can be called as fast as the network allows.
 3. **ChromaDB has no authentication of its own** in this compose configuration — anything that can reach its port can query the knowledge base.
 4. **No TLS/HTTPS termination is configured anywhere in this compose file.** A real deployment needs a reverse proxy (e.g. nginx, Caddy, or a cloud load balancer) in front of both `frontend` and `backend` — out of scope for this phase, not built.

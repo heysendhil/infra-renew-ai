@@ -11,16 +11,28 @@ import { revalidatePath } from "next/cache";
 import { BACKEND_URL } from "./api";
 import type { ApprovalActionResponse, InvestigationAccepted, InvestigationStatus } from "./types";
 
-// Phase 23, Task 23.4: the backend's write/action endpoints now require
-// an `X-User-Role` header (app/security/authorization.py). V1 has no
-// login/session/role-selection UI (out of scope per CLAUDE.md - real
-// RBAC/OIDC is V1.5), so every server-initiated mutation from this
-// single-user demo app sends the highest-privilege role - identical to
-// what every pre-existing backend test does by default
-// (tests/conftest.py's AUTHORIZED_ROLE_HEADERS). This is a documented
-// limitation, not a real per-user authorization decision - see
-// docs/phases/phase-23-security-ai-safety/understanding.md.
-const ACTION_HEADERS = { "Content-Type": "application/json", "X-User-Role": "approver" } as const;
+// Task 23.4, hardened: the backend's write/action endpoints now
+// require a real, verified `Authorization: Bearer <token>` credential
+// (backend/app/security/authorization.py) - the earlier, genuinely
+// unverified `X-User-Role` header no longer authenticates anything.
+// V1 has no login/session/role-selection UI (out of scope per
+// CLAUDE.md - real RBAC/OIDC is V1.5), so this single-user demo app's
+// server-initiated mutations authenticate as the one, highest-
+// privilege role using a real, environment-configured shared secret -
+// identical in spirit to what every pre-existing backend test does by
+// default (tests/conftest.py's AUTHORIZED_ROLE_HEADERS), but now a
+// genuine credential rather than a self-declared claim. `AUTH_TOKEN_
+// APPROVER` is read only on this "use server" module (never bundled to
+// the browser) and is never logged. If it is unset, no Authorization
+// header is sent at all - the backend then correctly, honestly
+// rejects the request with 401 rather than this file silently
+// substituting an insecure placeholder credential.
+const ACTION_HEADERS: Record<string, string> = {
+  "Content-Type": "application/json",
+  ...(process.env.AUTH_TOKEN_APPROVER
+    ? { Authorization: `Bearer ${process.env.AUTH_TOKEN_APPROVER}` }
+    : {}),
+};
 
 export interface StartInvestigationResult {
   ok: boolean;
