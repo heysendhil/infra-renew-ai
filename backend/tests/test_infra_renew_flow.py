@@ -124,6 +124,10 @@ def test_scenario_valid_investigation_completes_all_seven_steps(
     assert result["recommendation"]["found"] is True
     assert result["communication_draft"]["found"] is True
     assert result["human_approval_required"] is True
+    # Phase 29: the Predictive Analyst's deterministic forecast reaches
+    # the final result exactly like Recommendation/Communication do.
+    assert result["predictive_intelligence"]["found"] is True
+    assert "never guaranteed outcomes" in result["predictive_intelligence"]["disclaimer"]
 
 
 def test_scenario_invalid_asset_stops_at_validate_input(db_session: Session, populated_rag_tool: RAGTool):

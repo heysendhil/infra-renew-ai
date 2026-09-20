@@ -1,10 +1,12 @@
 """Tests for the Renewal Management Crew (Task 16.1).
 
 No LLM API key is configured - `Crew.kickoff()` is never run here.
-These tests verify the Crew's actual structure: all 10 agents present
-in the documented order, sequential process, each Task correctly
-bound to its Agent, and the "agent handoffs" (`task.context`) wired
-exactly per `docs/agents.md`'s documented data-source relationships.
+These tests verify the Crew's actual structure: all 11 agents present
+in the documented order (the original 10, Phases 6-15, plus Phase 29's
+Predictive Analyst appended at the end), sequential process, each
+Task correctly bound to its Agent, and the "agent handoffs"
+(`task.context`) wired exactly per `docs/agents.md`'s documented
+data-source relationships.
 """
 
 import chromadb
@@ -35,6 +37,7 @@ EXPECTED_ROLES = (
     "Cost Analyst",
     "Renewal Recommendation Specialist",
     "Vendor Communication Drafter",
+    "Predictive Analyst",
 )
 
 
@@ -54,18 +57,20 @@ def test_crew_uses_sequential_process():
     assert crew.process == Process.sequential
 
 
-def test_crew_has_all_ten_named_agents_in_order():
+def test_crew_has_all_eleven_named_agents_in_order():
+    # Phase 29: an 11th agent, the Predictive Analyst, appended at the
+    # end - the original 10 (Phases 6-15) are unchanged and unreordered.
     crew = build_renewal_management_crew(rag_tool=_empty_rag_tool())
 
-    assert len(crew.agents) == 10
-    assert len(CREW_AGENT_NAMES) == 10
+    assert len(crew.agents) == 11
+    assert len(CREW_AGENT_NAMES) == 11
     assert [a.role for a in crew.agents] == list(EXPECTED_ROLES)
 
 
-def test_crew_has_ten_tasks_each_bound_to_its_agent():
+def test_crew_has_eleven_tasks_each_bound_to_its_agent():
     crew = build_renewal_management_crew(rag_tool=_empty_rag_tool())
 
-    assert len(crew.tasks) == 10
+    assert len(crew.tasks) == 11
     for agent, task in zip(crew.agents, crew.tasks):
         assert isinstance(task, Task)
         assert isinstance(agent, Agent)
@@ -118,10 +123,10 @@ def test_crew_construction_does_not_require_an_llm_api_key(monkeypatch):
 
     crew = build_renewal_management_crew(rag_tool=_empty_rag_tool())
 
-    assert len(crew.agents) == 10
+    assert len(crew.agents) == 11
 
 
-def test_all_ten_agents_have_at_least_one_tool_and_only_capacity_and_cost_have_two():
+def test_all_eleven_agents_have_at_least_one_tool_and_only_capacity_and_cost_have_two():
     # Phase 27: the Capacity Agent gained a real, additional
     # ExternalStoragePlatformTool (MCP) alongside CapacityTool. Phase
     # 28: the Cost Analyst gained a real, additional FinOpsAdvisoryTool

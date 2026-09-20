@@ -133,7 +133,7 @@ def test_every_flow_step_emits_a_structured_log_line_with_the_investigation_id(
     assert all(r["status"] == "completed" for r in step_records)  # the Flow itself never raises
 
 
-def test_agent_status_logged_for_all_ten_agents_matching_the_real_crew_sequence(
+def test_agent_status_logged_for_all_eleven_agents_matching_the_real_crew_sequence(
     db_session: Session, populated_rag_tool: RAGTool, log_stream: io.StringIO
 ):
     asset = make_asset()
@@ -146,11 +146,13 @@ def test_agent_status_logged_for_all_ten_agents_matching_the_real_crew_sequence(
 
     records = _log_records(log_stream)
     agent_records = [r for r in records if r["task"] == "crew_execution"]
-    assert len(agent_records) == len(CREW_AGENT_ROLES) == 10
+    # Phase 29: an 11th agent, the Predictive Analyst, appended at the
+    # end of the real Crew sequence - the original 10 are unchanged.
+    assert len(agent_records) == len(CREW_AGENT_ROLES) == 11
     assert [r["agent"] for r in agent_records] == list(CREW_AGENT_ROLES)
 
     # In this environment the real Crew always fails (no LLM API key) -
-    # exactly agent 1 "failed" (with the real error), agents 2-10
+    # exactly agent 1 "failed" (with the real error), agents 2-11
     # "pending" (never reached) - the same honest inference Phase 20's
     # frontend visualization already established.
     assert result["crew_execution_failed"] is True

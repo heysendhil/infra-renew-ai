@@ -15,6 +15,11 @@ whole Crew operates against one consistent data view - not ten
 independently-configured Tools that might each default to a different
 database or ChromaDB index.
 
+Phase 29 addition: an 11th agent, the Predictive Analyst
+(`app/agents/predictive_intelligence_agent.py`), appended at the end -
+never reordering or renumbering the original 10 - implementing the
+master file's separate "Predictive Renewal Intelligence" phase.
+
 `task.context` is set explicitly on each downstream Task to the
 specific upstream Tasks `docs/agents.md`'s "Primary data source"
 column already documents for that agent (e.g. Risk's context is
@@ -50,6 +55,10 @@ from app.agents.capacity_agent import build_capacity_agent, build_capacity_task
 from app.agents.contract_intelligence_agent import build_contract_intelligence_agent, build_contract_intelligence_task
 from app.agents.cost_optimization_agent import build_cost_optimization_agent, build_cost_optimization_task
 from app.agents.knowledge_rag_agent import build_knowledge_rag_agent, build_knowledge_rag_task
+from app.agents.predictive_intelligence_agent import (
+    build_predictive_intelligence_agent,
+    build_predictive_intelligence_task,
+)
 from app.agents.renewal_monitoring_agent import build_renewal_monitoring_agent, build_renewal_monitoring_task
 from app.agents.renewal_recommendation_agent import (
     build_renewal_recommendation_agent,
@@ -63,6 +72,7 @@ from app.tools.asset_inventory_tool import AssetInventoryTool
 from app.tools.capacity_tool import CapacityTool
 from app.tools.contract_tool import ContractTool
 from app.tools.cost_optimization_tool import CostOptimizationTool
+from app.tools.predictive_analytics_tool import PredictiveAnalyticsTool
 from app.tools.rag_tool import RAGTool
 from app.tools.renewal_monitoring_tool import RenewalMonitoringTool
 from app.tools.renewal_recommendation_tool import RenewalRecommendationTool
@@ -86,6 +96,7 @@ CREW_AGENT_NAMES = (
     "cost",
     "recommendation",
     "communication",
+    "predictive_intelligence",
 )
 
 
@@ -113,6 +124,7 @@ def build_renewal_management_crew(
         session_factory=session_factory, rag_tool=rag_tool, risk_tool=risk_tool, cost_tool=cost_tool
     )
     communication_tool = VendorCommunicationTool(session_factory=session_factory)
+    predictive_tool = PredictiveAnalyticsTool(session_factory=session_factory)
 
     asset_agent = build_asset_inventory_agent(asset_tool)
     asset_task = build_asset_inventory_task(asset_agent)
@@ -162,6 +174,13 @@ def build_renewal_management_crew(
     # docs/agents.md: Vendor Communication Agent's primary data source is "Outputs of agent 9".
     communication_task.context = [recommendation_task]
 
+    predictive_agent = build_predictive_intelligence_agent(predictive_tool)
+    predictive_task = build_predictive_intelligence_task(predictive_agent)
+    # docs/agents.md: Predictive Intelligence Agent's primary data source spans Capacity,
+    # Vendor (lifecycle/EOS), Contract (renewal timing), and Cost - not any single upstream
+    # agent's domain, per Phase 29's own cross-cutting scope (see that Agent's own docstring).
+    predictive_task.context = [capacity_task, vendor_task, contract_task, cost_task]
+
     agents: list[Agent] = [
         asset_agent,
         contract_agent,
@@ -173,6 +192,7 @@ def build_renewal_management_crew(
         cost_agent,
         recommendation_agent,
         communication_agent,
+        predictive_agent,
     ]
     tasks: list[Task] = [
         asset_task,
@@ -185,6 +205,7 @@ def build_renewal_management_crew(
         cost_task,
         recommendation_task,
         communication_task,
+        predictive_task,
     ]
 
     return Crew(agents=agents, tasks=tasks, process=Process.sequential, verbose=False)

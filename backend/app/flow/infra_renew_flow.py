@@ -45,6 +45,7 @@ from app.observability.logging_config import log_event, logged_step
 from app.observability.tracing import traced_span
 from app.security.evidence_messages import safety_notices
 from app.tools.asset_inventory_tool import AssetInventoryTool
+from app.tools.predictive_analytics_tool import PredictiveAnalyticsTool
 from app.tools.rag_tool import RAGTool
 from app.tools.renewal_recommendation_tool import RenewalRecommendationTool
 from app.tools.vendor_communication_tool import VendorCommunicationTool
@@ -54,7 +55,7 @@ from app.tools.vendor_communication_tool import VendorCommunicationTool
 # never re-invented. Per Phase 17's empirical finding, CrewAI's
 # Process.sequential always attempts the first Task first, so when the
 # Crew genuinely fails in this environment (no LLM API key), exactly
-# agent 1 is logged "failed" and agents 2-10 "pending" (never reached) -
+# agent 1 is logged "failed" and agents 2-11 "pending" (never reached) -
 # the same honest, evidence-grounded inference Phase 20 already
 # established for the frontend, now also emitted as structured logs.
 CREW_AGENT_ROLES: tuple[str, ...] = (
@@ -68,6 +69,7 @@ CREW_AGENT_ROLES: tuple[str, ...] = (
     "Cost Analyst",
     "Renewal Recommendation Specialist",
     "Vendor Communication Drafter",
+    "Predictive Analyst",
 )
 
 try:
@@ -108,6 +110,11 @@ class InfraRenewFlowState(BaseModel):
     crew_failure_category: str | None = None
     recommendation: dict[str, Any] | None = None
     communication_draft: dict[str, Any] | None = None
+    # Phase 29: the Predictive Analyst's deterministic forecast output -
+    # a separate, top-level field, matching communication_draft's own
+    # pattern, since Predictive Intelligence is its own named master-file
+    # phase, not a Task 14.1 recommendation sub-field.
+    predictive_intelligence: dict[str, Any] | None = None
 
     # Step 5 - Validate evidence
     missing_evidence_factors: list[str] = Field(default_factory=list)
@@ -306,6 +313,18 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
                     self.state.communication_draft = communication_tool.draft_message(
                         db, asset_id, "renewal_pricing_request"
                     )
+
+            predictive_tool = PredictiveAnalyticsTool(session_factory=lambda: db)
+            with traced_span("tool.PredictiveAnalyticsTool", attributes={"investigation_id": self.state.investigation_id}):
+                with logged_step(
+                    message="tool execution: PredictiveAnalyticsTool (deterministic fallback)",
+                    investigation_id=self.state.investigation_id or None,
+                    agent="Predictive Analyst",
+                    task="forecast",
+                ):
+                    self.state.predictive_intelligence = predictive_tool.forecast(
+                        db, asset_id, reference_date=self._reference_date
+                    )
         finally:
             db.close()
 
@@ -377,6 +396,7 @@ class InfraRenewFlow(Flow[InfraRenewFlowState]):
             "crew_failure_category": self.state.crew_failure_category,
             "recommendation": self.state.recommendation,
             "communication_draft": self.state.communication_draft,
+            "predictive_intelligence": self.state.predictive_intelligence,
             "missing_evidence_factors": self.state.missing_evidence_factors,
             "conflicting_evidence_detected": self.state.conflicting_evidence_detected,
             "safety_notices": self.state.safety_notices,
