@@ -1,6 +1,6 @@
 # Phase 29 — Predictive Renewal Intelligence
 
-_Status: **COMPLETE.** Implemented per the master file's literal text (see `understanding.md`), following the same scope-conflict resolution precedent established for Phase 28._
+_Status: **COMPLETE.** Part A (forecasting) implemented per the master file's literal text (see `understanding.md`). Part B (final validation, demonstration and project closure) executed and recorded below; results and classifications are in `test.md`._
 
 ## Phase Objective
 
@@ -57,3 +57,49 @@ The user's explicit statement - *"I approve V1 and authorize implementation of P
 ## Expected Deliverables — Delivered
 
 A real, deterministic forecasting engine (`app/tools/predictive_calculations.py`, `app/tools/predictive_analytics_tool.py`); a new, 11th Crew agent (`app/agents/predictive_intelligence_agent.py`); Crew/Flow wiring reaching the final result; corrected pre-existing "10 agents" assertions across 4 test files; new passing tests (exact count in `test.md`); 3 new Phase 29 documentation files plus `docs/agents.md`; one commit.
+
+---
+
+# Part B — Final Validation Plan and Demonstration Plan
+
+The master defines no numbered tasks for Phase 29 and no separate closing phase; none were invented. Part B validates the finished system against the master's "Final Production Gate" list, with no feature work. Each step below was executed; outcomes are in `test.md`.
+
+## Validation Plan
+
+| # | Area | Method | Pass condition |
+|---|---|---|---|
+| 1 | Docker | `docker version`, `docker compose version`; fresh `docker compose up -d --build` with per-run random tokens | 4 services healthy |
+| 2 | Connectivity | backend health, frontend page fetch, ChromaDB heartbeat, seed (backend -> PostgreSQL), ingest (backend -> ChromaDB) | each hop works |
+| 3 | Database | seed; row counts; recovery after PostgreSQL stop/start | 40 / 37 / 33 before and after |
+| 4 | ChromaDB / RAG | ingest `knowledge/`; semantic query; count; ChromaDB stop/start; full container recreation | 38 chunks survive recreation |
+| 5 | Agent/tool workflow | investigate an asset with a live contract and one without; inspect every result section | evidence, risk, cost, recommendation, communication draft, forecasts, approval flag present; missing evidence reported, never invented |
+| 6 | MCP | real stdio server in the container: allowed tools, unknown/mutating tools, injection record, audit events, removed server | read-only enforced; failure is safe |
+| 7 | A2A | real 2-hop chain; refused port; real HTTP 401 and 403 servers; never-answering server; disallowed skill | transport -> 3 retries `timeout_or_transport`; 401/403 -> 1 attempt `non_retryable`; disallowed -> no HTTP |
+| 8 | Authorization | none/malformed/invalid/viewer/engineer/approver against investigate and approve; legacy `X-User-Role` | 401 / 401 / 401 / 403 / 403 on approve / 200; legacy header rejected |
+| 9 | Security | headers, secret scanner, token absence (logs, images, history, working tree), credential echo, injection | 0 findings, 0 leaks |
+| 10 | Human approval | approve, reject, duplicate, unknown id, no side effects | boundary holds |
+| 11 | Failure injection | kill A2A servers; remove MCP server; stop ChromaDB; stop PostgreSQL; invalid credentials | no unsafe action; approval still required; data consistent; behavior documented |
+| 12 | Persistence | backend restart; full `down` (volumes kept) + `up` | PostgreSQL and ChromaDB data survive; in-memory stores documented |
+| 13 | Frontend | `npm run lint`, `npx tsc --noEmit`, `npm run build`; fetch rendered pages from the container | exit 0; live data rendered |
+| 14 | Backend | `pytest` (exact counts), marker groups `mcp`, `a2a`, `security`, `e2e` | 0 failed |
+| 15 | Git | `git status`, `git diff --check`, master file unchanged, secret scan | clean |
+
+## Demonstration Plan (technical leadership, ~15 minutes)
+
+1. **Problem (2 min).** Renewals are decided late because evidence is scattered. Show the dashboard (`/`): 40 assets, upcoming renewals, estimated spend, and "High Risk: Not available" — the system says what it cannot know.
+2. **One investigation (4 min).** Investigate the NetApp NAS expiring in 13 days: contract, notice window, 88 % utilization, policy sources cited from RAG, a real `renew_current` cost, options that honestly report unavailable, a vendor email that is only a *draft*, and forecasts labelled fact / assumption / forecast. Then the AWS asset with no contract: the system refuses to invent one.
+3. **Approval boundary (3 min).** Try to approve as viewer and as engineer (403). Approve as approver: the response says `real_transaction_executed: false`. Try again: 409.
+4. **Resilience (4 min).** Kill the A2A servers -> the investigation still completes, advisory absent, approval still required. Remove the MCP server -> same. Stop ChromaDB -> the investigation fails closed. Stop PostgreSQL -> data endpoints fail, recover on restart with data intact.
+5. **Limits (2 min).** State plainly: no live LLM, no real external MCP/FinOps provider, no CI run, shared role tokens, in-memory approval records.
+
+## Definition of Done
+
+- Master Phase 29 text read; no task numbers invented; master file unchanged. **Done.**
+- Fresh Docker stack built and run; all services healthy. **Done (live).**
+- End-to-end workflow, authorization, MCP, A2A, RAG, approval, failure injection and persistence validated with recorded outputs. **Done (live), with the exceptions listed in `test.md`.**
+- The one defect found (ChromaDB data lost on container recreation) fixed minimally, guarded by a test, and re-validated live. **Done.**
+- Frontend lint, TypeScript and production build clean. **Done.**
+- Full backend regression: 0 failed (exact counts in `test.md`). **Done.**
+- Secret scan clean; no token in logs, images or the working tree. **Done.**
+- Three Phase 29 MDs and `docs/PHASE_27_TO_29_FINAL_EVALUATION.md` updated with real evidence. **Done.**
+- Not claimed: live-LLM validation, real external MCP/FinOps validation, GitHub Actions execution, browser automation. **Confirmed.**

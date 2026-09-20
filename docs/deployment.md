@@ -4,7 +4,7 @@ _Phase 26, Task 26.3. Describes how to actually run this system, using only what
 
 ## Prerequisites
 
-- Docker Engine + Docker Compose v2 (`docker compose`, not the standalone `docker-compose` v1 binary the compose file's syntax targets). **Not available in the environment this phase was written in** — every instruction below was verified by reproducing its underlying commands outside Docker (see `docs/phases/phase-24-docker/test.md`), never by an actual `docker compose up` run. Treat this document as the correct, intended procedure, not as something this session confirmed end-to-end under real Docker.
+- Docker Engine + Docker Compose v2 (`docker compose`, not the standalone `docker-compose` v1 binary). The procedure below was executed end to end under real Docker in the Phase 24 and Phase 29 validations (Engine 29.5.2, Compose 5.5.1): all four services built, started and reached `healthy`. A first run also needs outbound internet once, because ChromaDB's local embedding model (`all-MiniLM-L6-v2`, ~79 MB) is downloaded at first use.
 - No `OPENAI_API_KEY` is required to run the application — every phase since 17 has confirmed the deterministic fallback path produces a complete, evidence-based recommendation without one. Set one only if you want to test genuine live Crew/Agent LLM reasoning (never exercised in this project's own history).
 
 ## Quick Start
@@ -36,7 +36,20 @@ Neither the frontend nor the backend ships with any data by default — `assets`
 docker compose exec backend python -m app.synthetic_data.seed
 ```
 
-(This exact command was not run under real Docker in this environment for the same reason noted throughout — Docker is unavailable here. The seed script itself is exercised by this repository's own test suite; running it against a real container's database has not been separately, live-verified.)
+The command above was run against the real containers in the Phase 29 validation (result: 40 assets, 37 contracts, 33 renewals).
+
+The RAG knowledge base is **also empty on a fresh volume** and nothing ingests it automatically. Ingest `knowledge/` (mounted read-only into the backend container) once:
+
+```bash
+docker compose exec backend python -c "
+from app.rag.chroma_client import get_chroma_client, get_knowledge_collection
+from app.rag.ingestion import ingest_knowledge_directory
+from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
+c = get_knowledge_collection(get_chroma_client())
+print(ingest_knowledge_directory(c, DEFAULT_KNOWLEDGE_DIR), c.count())"
+```
+
+Ingestion is an idempotent upsert (38 chunks at the time of writing). Without it, investigations still complete but cite no policy sources.
 
 ## Configuration Reference
 
@@ -59,7 +72,9 @@ All variables are read from the environment at container start (never baked into
 3. **ChromaDB has no authentication of its own** in this compose configuration — anything that can reach its port can query the knowledge base.
 4. **No TLS/HTTPS termination is configured anywhere in this compose file.** A real deployment needs a reverse proxy (e.g. nginx, Caddy, or a cloud load balancer) in front of both `frontend` and `backend` — out of scope for this phase, not built.
 5. **No database backup/restore procedure exists.** The named Postgres volume persists data across container restarts but has no backup strategy.
-6. **This document's own procedure has not been executed end-to-end under real Docker** in the environment it was written in (no Docker installed there) — see `docs/phases/phase-24-docker/understanding.md` and `phase-25-ci-cd/understanding.md` for exactly what was and was not verified, and by what method.
+6. **Investigation jobs and approval records are in-memory** and are lost whenever the backend restarts; only PostgreSQL rows and ChromaDB documents persist (a `docker compose down` without `-v` keeps both volumes; verified live in Phase 29).
+7. **`/health` is liveness-only.** It returns 200 even when PostgreSQL or ChromaDB is down; with PostgreSQL down, data endpoints return 500, and with ChromaDB down an investigation ends `failed`. Both recover once the dependency returns.
+8. **`chromadb/chroma:latest` is unpinned.** The image's data path changed from `/chroma/chroma` to `/data`; the compose volume now mounts `/data`. Pin the image for reproducible deployments.
 
 ## Rollback
 

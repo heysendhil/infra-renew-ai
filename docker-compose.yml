@@ -29,7 +29,14 @@ services:
     networks:
       - infrarenew
     volumes:
-      - chroma_data:/chroma/chroma
+      # Phase 29 validation fix: the current chromadb/chroma image
+      # (v1.4.4) writes to `persist_path: "/data"` (confirmed via
+      # `docker exec ... cat /config.yaml`), not the `/chroma/chroma`
+      # path this volume was originally mounted at - so the data lived
+      # in the container's writable layer and was lost whenever the
+      # container was recreated (`docker compose down` + `up`), even
+      # though it survived a plain `docker compose restart`.
+      - chroma_data:/data
     ports:
       - "8001:8000"
     # Real bug found and fixed via a live `docker compose up` run (Phase 24

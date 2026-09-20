@@ -1,6 +1,6 @@
 # Phase 29 — Predictive Renewal Intelligence
 
-_Status: **COMPLETE — implemented per the master file's literal text, following the same scope-conflict resolution established for Phase 28. A real, deterministic forecasting engine spanning all five named dimensions is built, tested, and wired into a genuinely new, 11th Crew agent, with its output reaching the final Flow result exactly like every other deterministic capability since Phase 17.**_
+_Status: **COMPLETE — Part A (forecasting, per the master's literal text) implemented earlier; Part B (final validation, demonstration and project closure, requested afterwards) performed and documented below.** Part A: implemented per the master file's literal text, following the same scope-conflict resolution established for Phase 28. A real, deterministic forecasting engine spanning all five named dimensions is built, tested, and wired into a genuinely new, 11th Crew agent, with its output reaching the final Flow result exactly like every other deterministic capability since Phase 17.**_
 
 ## Purpose
 
@@ -94,7 +94,7 @@ Implemented: the real, deterministic forecasting engine for all five named dimen
 
 ## Out of Scope
 
-Any change to `INFRARENEW_AI_CLAUDE_CODE_TASKS.md`. Any historical capacity time-series table (still not implemented in this schema - a real, disclosed limitation, unchanged by this phase). Any full-system validation/demonstration pass (a separate, reasonable future request, not what the master names "Phase 29" - see "A second genuine scope conflict" above).
+Any change to `INFRARENEW_AI_CLAUDE_CODE_TASKS.md`. Any historical capacity time-series table (still not implemented in this schema - a real, disclosed limitation, unchanged by this phase). Any full-system validation/demonstration pass was out of scope for Part A. It was later requested explicitly and is documented as **Part B** at the end of this file — it is a validation activity, not a master-defined task, and no task numbers were invented for it.
 
 ## Dependencies
 
@@ -103,3 +103,86 @@ Phase 28 (A2A Integration) - commit `7c45e31` - and all phases before it, per th
 ## Future Considerations
 
 If a future phase adds a real LLM API key, the live-LLM path (the Predictive Analyst's actual reasoning over the five forecasts during a real `crew.kickoff()`) becomes meaningfully testable for the first time. If Phase 3's Task 3.3 historical capacity metrics table is ever implemented, `CapacityTool.get_historical_growth()` would finally have real data to report, and the capacity/replacement-risk forecasts here could additionally cross-check an assumed growth rate against an *observed* one - not required by this phase, and not built speculatively here.
+
+---
+
+# Part B — Final Validation, Demonstration and Project Closure
+
+_Requested after Part A and Phases 27–28 were complete. The master file defines Phase 29 as predictive forecasting (Part A above) and defines no separate closing phase; the closing validation follows the master's own "Final Production Gate" list and the explicit request. No feature work was added. The one defect found (ChromaDB persistence, below) was a deployment-configuration bug and was fixed minimally._
+
+## Purpose of Part B
+
+Prove, with commands actually run against a real Docker stack, that the whole system works together end to end without bypassing authorization, security controls, evidence validation, human approval, audit/observability or the deterministic fallback — and record honestly what could not be validated. Every claim in `test.md` carries one of five classifications: LIVE VALIDATED, LOCALLY VALIDATED, IMPLEMENTED BUT NOT LIVE VALIDATED, BLOCKED BY ENVIRONMENT, NOT IMPLEMENTED.
+
+## Business Problem
+
+Infrastructure teams must track asset inventory, contract lifecycle, renewal deadlines, capacity, vendor end-of-support, risk and cost — and decide, ahead of contract expiry, whether to renew, expand, replace or migrate. Today this evidence is scattered across spreadsheets, contracts and vendor portals. InfraRenew AI gathers it, shows where evidence is missing or conflicting, forecasts (never guarantees), drafts vendor communication, and stops at a human decision. It never renews, purchases, approves spend, or contacts a vendor by itself.
+
+## Final System Architecture
+
+```
+Next.js (server-rendered, Server Actions; browser never talks to FastAPI)
+  -> FastAPI (bearer auth: viewer / engineer / approver; security headers; request-id logging + OpenTelemetry)
+     -> InfraRenewFlow (CrewAI Flow; deterministic fallback when the Crew cannot run)
+        -> Renewal Management Crew (11 agents:
+           asset, contract, renewal, capacity, vendor, rag, risk, cost,
+           recommendation, communication, predictive_intelligence)
+           -> deterministic Tools (arithmetic and rules live in code, never in an LLM)
+              -> PostgreSQL (assets, contracts, renewals)
+              -> ChromaDB (knowledge base; local all-MiniLM-L6-v2 embeddings)
+              -> MCP client -> stdio -> read-only storage-platform MCP server
+              -> A2A client -> FinOps Agent server -> Cloud Optimization Agent server
+        -> evidence -> risk assessment -> cost options -> recommendation (+ forecasts, communication draft)
+  -> human approval required -> authorized approver -> approve / reject -> recorded outcome
+```
+
+## The Complete Agentic Workflow (as observed live)
+
+1. **Seed data** — 40 assets / 37 contracts / 33 renewals in PostgreSQL.
+2. **RAG ingestion** — 38 chunks from `knowledge/` into ChromaDB.
+3. **Asset lookup, contract intelligence, renewal monitoring, capacity, vendor intelligence** — deterministic Tools read PostgreSQL; missing facts are reported as `evidence_available: false`, never invented.
+4. **Risk assessment** — combines the above with retrieved policy documents (RAG `policy_sources`).
+5. **Cost optimization** — four options (renew_current, renew_plus_expansion, replace, migration); an option without real inputs reports unavailable instead of a guessed figure.
+6. **External evidence** — MCP (storage-platform utilization) and A2A (FinOps advisory) are additive evidence only; they can never change a cost figure or select an option.
+7. **Recommendation, communication draft, predictive forecasts** — `recommended_next_action` is always `None` at the deterministic layer; the vendor message is a `DRAFT — HUMAN REVIEW REQUIRED`; forecasts separate historical fact / assumption / forecast / AI recommendation and carry a "never guaranteed" disclaimer.
+8. **Human approval** — `human_approval_required = true`; only an approver token may approve or reject; the record states `real_transaction_executed: false`.
+
+## RAG, MCP, A2A
+
+- **RAG:** ChromaDB server in Docker; ingestion is an idempotent upsert; embeddings are ChromaDB's default local `all-MiniLM-L6-v2` (ONNX) — **not** OpenAI embeddings. The model is downloaded (~79 MB) from the internet on first use inside the container.
+- **MCP:** a real local MCP server over stdio, spawned per call; three layers of read-only enforcement (allowlist, write-verb denylist, live `readOnlyHint` check); retries only transient transport failures; oversized/malformed responses fail closed; tool output is treated as data, so an instruction embedded in it is inert.
+- **A2A:** a real two-hop chain (InfraRenew -> FinOps Agent -> Cloud Optimization Agent) over JSON-RPC/HTTP; skill allowlist plus financial/production-verb denylist; transport failures are retried 3 times with capped exponential backoff and audited as `timeout_or_transport`; HTTP 401/403 fail after one attempt as `non_retryable`.
+
+## Security, Observability, Human Approval, Deterministic Fallback
+
+- **Security:** per-role shared-secret bearer tokens (`Authorization: Bearer`), fail-closed when unset; the legacy `X-User-Role` header is rejected; security headers on backend and frontend; secret scanner over tracked files; secrets redacted from logs and returned error strings; external and retrieved content treated as untrusted data.
+- **Observability:** structured JSON logs with request ids, OpenTelemetry spans for HTTP/MCP/A2A, one audit line per external call (server, tool/skill, attempt, duration, coarse error category).
+- **Human approval:** approval endpoints record a human decision; they never execute a transaction. Duplicate decisions return 409; unknown ids 404.
+- **Deterministic fallback:** with no `OPENAI_API_KEY`, the Crew is built but cannot kick off (`crew_failure_category = application_error`, meaning a local configuration problem, distinct from `external_quota_error`/`external_api_error`), and the Flow completes with the deterministic, evidence-based result. Every investigation observed live in Part B ran on this path.
+
+## Docker Deployment
+
+Four services on one network — `postgres` (16-alpine), `chromadb` (`chromadb/chroma:latest`, unpinned), `backend` (FastAPI + two long-lived A2A servers started by the app), `frontend` (Next.js standalone) — with named volumes `postgres_data` and `chroma_data`, health checks, and `depends_on: service_healthy` gating. Tokens are passed through from the invoking shell and never baked into images.
+
+## Final Demonstration Objectives
+
+Show leadership, live: (1) the dashboard rendering real backend data; (2) one investigation with missing/conflicting evidence surfaced honestly; (3) the approval boundary — a viewer and an engineer are refused, an approver records a decision, nothing is executed; (4) resilience — kill the A2A servers, remove the MCP server, stop ChromaDB or PostgreSQL, and show what degrades and what fails closed; (5) persistence across a full container recreation. A ready-to-narrate script is in `plan.md`.
+
+## Limitations (never hidden)
+
+- **No live LLM ever ran.** No `OPENAI_API_KEY` exists; agent reasoning over evidence is structurally wired but untested. All results are the deterministic path.
+- **No real external MCP/FinOps provider.** Only the project's own local MCP and A2A servers were validated; the local MCP dataset uses `SN-STORAGE-*` serials, seeded assets use `SYN-*`, so seeded assets correctly get no MCP evidence.
+- **No GitHub Actions execution.** `.github/workflows/ci.yml` exists, but no git remote exists, so it has never run.
+- **No browser/E2E UI automation** (no Playwright). Frontend pages were validated as server-rendered HTML over HTTP only; the approve/reject Server Action was not exercised through a browser.
+- **Shared role-level bearer secrets**, not per-user OIDC/RBAC. The frontend uses one approver token for every user; the approver's identity (`actor`) is a client-supplied string, not a verified identity.
+- **Investigation jobs and approval records are in-memory.** They are lost on any backend restart (verified live: old job id returns 404 after restart), so the approval audit trail is not durable. Only PostgreSQL rows and ChromaDB documents persist.
+- **ChromaDB outage fails an investigation closed** (`status: failed`, no recommendation) rather than degrading to a policy-less recommendation.
+- **PostgreSQL outage:** `/health` still returns 200 (it is a documented liveness-only check), and data endpoints and investigation start return a bare 500; service recovers on its own once PostgreSQL returns.
+- **Unpinned `chromadb/chroma:latest`** — image drift caused the persistence bug fixed here and can recur; pinning is recommended.
+- **ChromaDB runtime download** of the embedding model requires outbound internet on first use.
+- **No TLS, no rate limiting, no ChromaDB authentication, no database backup/restore, no migrations tool** (see `docs/deployment.md`).
+- **MCP missing-server failure is classified `tool_error`** (single attempt) rather than `timeout_or_transport`; it is a deterministic failure and was left unchanged.
+
+## Learning Objectives
+
+Why deterministic Tools plus an LLM reasoning layer (arithmetic never in the model); how a fail-closed evidence model prevents hallucinated facts; how MCP and A2A extend evidence without extending authority; why the human approval boundary must be enforced in code, not prompts; why live validation finds bugs unit tests cannot (this phase: a Chroma volume mounted at the wrong path passed a `restart` check and lost data on recreation; Phase 28: an SDK-wrapped transport error escaped the retry classifier).
