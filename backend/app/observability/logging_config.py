@@ -39,6 +39,24 @@ SECRET_VALUE_PATTERN = re.compile(
 REDACTED_PLACEHOLDER = "***REDACTED***"
 
 
+def redact_message(message: str) -> str:
+    """Redact any secret-shaped *substring* within a free-text message,
+    preserving the rest of the text - unlike `redact()`'s whole-value
+    replacement (correct for a structured field, wrong here: a message
+    like "MCP tool call failed: get_x: api_key=sk-..." should keep its
+    diagnostic prefix, only the credential itself needs to disappear).
+
+    A real, found-and-fixed gap: `log_event()` originally ran `redact()`
+    over its structured fields (`request_id`, `error`, etc.) but never
+    over `message` itself - so a secret-shaped value embedded directly
+    in a log message bypassed "never log secrets" (Task 21.1) entirely.
+    No current call site actually did this (verified by inspection), but
+    the guarantee was not actually enforced for this field - fixed here,
+    not merely documented as safe by absence.
+    """
+    return SECRET_VALUE_PATTERN.sub(REDACTED_PLACEHOLDER, message)
+
+
 def redact(fields: dict[str, Any]) -> dict[str, Any]:
     """Replace any value keyed by a secret-shaped field name, or any
     string value that itself looks like a real credential (an OpenAI-style
@@ -126,7 +144,7 @@ def log_event(
             "error": error,
         }
     )
-    get_logger().log(level, message, extra=fields)
+    get_logger().log(level, redact_message(message), extra=fields)
 
 
 @contextmanager

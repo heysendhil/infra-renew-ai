@@ -119,6 +119,28 @@ def test_log_event_redacts_before_emitting(log_stream: io.StringIO):
     assert record["error"] == "***REDACTED***"
 
 
+def test_log_event_redacts_a_secret_embedded_directly_in_the_message_field(log_stream: io.StringIO):
+    # Phase 21-26 validation pass: a real, confirmed gap - log_event()
+    # redacted every structured field (error, request_id, ...) but never
+    # `message` itself, so a secret-shaped value embedded directly in the
+    # human-readable message bypassed "never log secrets" entirely.
+    # Found by direct inspection, confirmed with this test failing before
+    # the fix, fixed in redact_message()/log_event().
+    log_event(message="failed: api_key=sk-abcdefghijklmnopqrstuvwxyz")
+    record = _parse_lines(log_stream)[0]
+    assert record["message"] == "failed: ***REDACTED***"
+
+
+def test_log_event_never_masks_a_message_that_only_names_a_key(log_stream: io.StringIO):
+    # The same real, empirically-found over-redaction risk as
+    # test_redact_never_masks_a_diagnostic_message_that_only_names_a_key,
+    # verified again for the message field specifically now that it is
+    # also passed through redaction.
+    log_event(message="OPENAI_API_KEY is required")
+    record = _parse_lines(log_stream)[0]
+    assert record["message"] == "OPENAI_API_KEY is required"
+
+
 def test_logged_step_records_completed_status_and_a_real_duration(log_stream: io.StringIO):
     with logged_step(message="unit of work", investigation_id="inv-3", task="do_thing"):
         pass
