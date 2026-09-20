@@ -88,6 +88,10 @@ The original review's **"NOT READY FOR PHASE 27 IMPLEMENTATION"** decision is pr
 
 **Phase 27: IMPLEMENTED. Phase 28/29: NOT STARTED** (master file's own "MCP and V1 stable" gate for Phase 28 requires this phase to exist and prove stable first — see "Sequencing" in `understanding.md`).
 
+## Re-verification — 2026-09-20
+
+After the Authentication & Authorization hardening commit (`0a2e5f3`), Phase 27 was re-inspected against the master's literal text (no numbered tasks; "potential" candidate categories; "all tools must be read-only initially"). No incomplete requirement was found: the read-only constraint, the Agent → Tool adapter → MCP client → MCP server architecture, and every security control in the risk table above are implemented and tested. No new feature was added (a second category with no real credentials, or fabricated TLS/auth over a local stdio pipe, would have been arbitrary, unrequested work). The Definition of Done above stands unchanged; the endpoint that triggers this phase's Tool is now bearer-authenticated (see `understanding.md`'s post-implementation update). Exact re-verification numbers are in `test.md`.
+
 ## Human Approval Points
 
 The user's explicit statement — *"I approve V1 and authorize implementation of Phases 27–29"* — is the human approval this entire phase rests on. Per the master file's own sequencing, Phase 28 planning should not begin until this phase has been used and remains stable; that determination is the user's to make, not self-certified here.

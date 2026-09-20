@@ -144,6 +144,30 @@ backend/.venv/bin/python -m pytest -q
 
 **Real Docker validation (not static inspection):** a genuine `docker build` of `backend/Dockerfile` (Colima/Docker, the same runtime Phase 24 validated with) found a real defect — `mcp_servers/` was never copied into the image, so the real MCP call genuinely failed inside a live container (`os.path.exists(...)` on the server script → `False`, a real caught-and-reported `evidence_available: False`, never a crash). A first fix order (`COPY mcp_servers` before `pip install .`) produced a second, different real build failure (setuptools' flat-layout auto-discovery: "Multiple top-level packages discovered"). Corrected by copying `mcp_servers/` after `pip install .`; re-built and re-verified live — the server script exists in the container and a real `query_storage_platform()` call inside it returns real, correct data (`SN-STORAGE-001` → `NetApp`/`FAS8300`/`62.5`).
 
+## Status Re-verification and Capability Classification — 2026-09-20
+
+Performed after the Authentication & Authorization hardening commit (`0a2e5f3`), against the master file's own literal Phase 27 text and an exhaustive re-inspection of every existing MCP implementation file, test, and document. **Finding: no genuinely incomplete Phase 27 requirement remains.** The master's text is one unnumbered prose block ("Potential read-only MCP tools: ServiceNow/CMDB, AWS, Azure, VMware, Storage platforms, Backup platforms. All tools must be read-only initially.") — "potential" names a candidate list, not a mandatory checklist, and the one complete, representative category this phase delivered (storage platforms) was a deliberate, disclosed scope decision, not a gap. Every item on the read-only integration checklist (allowlisting, read-only policy, input/output validation, timeout, retry/backoff, secret protection, audit logging, prompt-injection resistance, malicious-data handling, authorization, human-approval boundary) is already implemented and tested above; authentication/TLS for the MCP transport are genuinely not applicable to the local stdio transport and were honestly disclosed, not fabricated. Inventing a second external category (a second fake local server with no real credentials behind it) or fabricating TLS/auth around a local pipe would have been exactly the arbitrary, unrequested feature work this project's own rules forbid, so none was added. The only work performed was making the documentation accurate after the authentication hardening (see `understanding.md`'s post-implementation update).
+
+**Re-verification results (real commands, run after `0a2e5f3`):**
+```
+pytest -q -m mcp        95 passed, 785 deselected
+pytest -q -m security   66 passed, 814 deselected
+pytest -q               880 passed, 0 failed, 0 skipped
+```
+(The `mcp` marker count grew from the earlier 77 to 95 because a Phase 28 finding fixed a marker-registration bug that had silently excluded one test file's 18 tests from marker-based selection — not because Phase 27 gained tests.)
+
+| Capability | Classification |
+|---|---|
+| Real standalone MCP server (storage platforms, stdio) — real subprocess, real JSON-RPC, real `readOnlyHint` annotations | **LIVE VALIDATED** (real process, real protocol; also verified inside a real, freshly built Docker container) |
+| Deterministic MCP client — allowlist, timeout, retry/backoff, secret redaction, audit logging, fail-closed on malformed/failed calls | **LIVE VALIDATED** (same evidence; every listed control has a dedicated passing test) |
+| Read-only enforcement (allowlist + write-verb denylist + live `readOnlyHint` check) | **LOCALLY VALIDATED** (real tests against the real local server; no real external provider exists to validate against) |
+| Prompt-injection / malicious external-data resistance | **LOCALLY VALIDATED** (Task 23.1's exact sentence planted as real server data, returned inertly) |
+| Conflict detection surfaced through the existing Phase 23.3 message | **LOCALLY VALIDATED** (real Flow run end to end, deterministic path) |
+| Endpoint that triggers the MCP-backed Tool (`POST /renewals/investigate`) — now bearer-authenticated | **LIVE VALIDATED** (inside a real Docker container: unauthenticated/malformed/invalid → 401; see commit `0a2e5f3`) |
+| Capacity Agent's live-LLM use of the MCP tool during a real `crew.kickoff()` | **IMPLEMENTED BUT NOT LIVE VALIDATED** — **BLOCKED BY ENVIRONMENT** (no `OPENAI_API_KEY`) |
+| Real external MCP server: ServiceNow/CMDB, AWS, Azure, VMware, backup platforms | **NOT IMPLEMENTED** — **BLOCKED BY ENVIRONMENT** (no credentials/endpoints exist; the master names these as candidates, not a checklist) |
+| MCP transport authentication and TLS | **NOT IMPLEMENTED** for network transports (no real remote endpoint exists); **not applicable** to the local stdio transport actually in use |
+
 ## Approval Gate
 
 Phase 27 is implemented and tested to the full extent possible without a live LLM API key or real external-system credentials — exactly the same honest boundary every phase since 17 has drawn. Real bugs were found and fixed both during the original implementation (the list-result-parsing bug) and during this subsequent hardening pass (a malformed-response crash, a Docker build/COPY-ordering defect) — the same rigor this session applied to Phase 24's Docker validation. Phase 28/29 are explicitly **not started** — the master file's own "MCP and V1 stable" gate for Phase 28 requires this phase to exist and prove stable first.
