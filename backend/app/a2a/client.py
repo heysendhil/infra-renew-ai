@@ -26,6 +26,7 @@ from typing import Any
 
 import httpx
 from a2a.client import ClientFactory, create_text_message_object
+from a2a.client.errors import A2AClientTimeoutError
 from a2a.utils import get_message_text
 
 from app.a2a.config import FINOPS_AGENT_URL
@@ -41,12 +42,29 @@ A2A_CALL_TIMEOUT_SECONDS = 15
 # retries a DisallowedSkillError (a policy decision) or a malformed/
 # non-JSON response (a deterministic failure a retry cannot fix).
 A2A_MAX_ATTEMPTS = 3
+# Exponential, capped backoff (base * 2**(attempt-1)) - bounded, never
+# unbounded. An HTTP-level auth/authorization rejection from the remote
+# agent surfaces as a2a's own A2AClientHTTPError (not an httpx
+# transport error), is therefore non-retryable, and fails closed after
+# exactly one attempt.
 A2A_RETRY_BACKOFF_SECONDS = 0.2
-_RETRYABLE_EXCEPTION_TYPES = (httpx.HTTPError, TimeoutError)
+A2A_MAX_BACKOFF_SECONDS = 2.0
+A2A_MAX_RESPONSE_BYTES = 1_000_000
+_RETRYABLE_EXCEPTION_TYPES = (httpx.HTTPError, TimeoutError, A2AClientTimeoutError)
+# The a2a SDK wraps a network-level failure (connection refused, DNS,
+# read timeout) in `A2AClientHTTPError(503, ...)` with the original
+# `httpx.TransportError` as `__cause__`, so the wrapper alone cannot
+# distinguish "server unreachable" (transient, retried) from "server
+# answered 401/403" (deterministic, fails closed after one attempt).
+# The cause can: an HTTP status rejection's cause is `httpx.HTTPStatusError`,
+# which is deliberately not a `TransportError`.
+_RETRYABLE_CAUSE_TYPES = (httpx.TransportError, TimeoutError)
 
 
 def _is_retryable(exc: BaseException) -> bool:
     if isinstance(exc, _RETRYABLE_EXCEPTION_TYPES):
+        return True
+    if isinstance(exc.__cause__, _RETRYABLE_CAUSE_TYPES):
         return True
     sub_exceptions = getattr(exc, "exceptions", None)
     return bool(sub_exceptions) and any(_is_retryable(sub) for sub in sub_exceptions)
@@ -58,6 +76,8 @@ async def _send_async(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     async for event in client.send_message(message):
         if hasattr(event, "parts"):  # a Message event (this project's servers never return a Task)
             text = get_message_text(event)
+            if len(text.encode("utf-8")) > A2A_MAX_RESPONSE_BYTES:
+                raise ValueError(f"A2A response exceeds the {A2A_MAX_RESPONSE_BYTES}-byte limit")
             try:
                 return json.loads(text)
             except json.JSONDecodeError as exc:
@@ -97,6 +117,7 @@ async def call_a2a_skill_async(url: str, skill_id: str, **payload: Any) -> dict:
     with traced_span(f"a2a.call_skill.{skill_id}", attributes={"a2a.skill_id": skill_id, "a2a.url": url}):
         last_error: Exception | None = None
         for attempt in range(1, A2A_MAX_ATTEMPTS + 1):
+            started = time.monotonic()
             try:
                 data = await asyncio.wait_for(_send_async(url, request_payload), timeout=A2A_CALL_TIMEOUT_SECONDS)
             except Exception as exc:  # noqa: BLE001 - genuinely any transport/protocol failure is possible here
@@ -104,28 +125,38 @@ async def call_a2a_skill_async(url: str, skill_id: str, **payload: Any) -> dict:
                     last_error = exc
                     is_final_attempt = attempt == A2A_MAX_ATTEMPTS
                     log_event(
-                        message=f"A2A skill call transient failure: {skill_id} (attempt {attempt}/{A2A_MAX_ATTEMPTS})",
+                        message=(
+                            f"A2A skill call transient failure: server={url} skill={skill_id} "
+                            f"attempt={attempt}/{A2A_MAX_ATTEMPTS} category=timeout_or_transport"
+                        ),
                         agent=None,
                         task="a2a_call",
+                        duration_ms=(time.monotonic() - started) * 1000,
                         status="error" if is_final_attempt else "retrying",
                         error=str(exc),
                         level=40 if is_final_attempt else 30,
                     )
                     if is_final_attempt:
                         break
-                    await asyncio.sleep(A2A_RETRY_BACKOFF_SECONDS * attempt)
+                    await asyncio.sleep(min(A2A_RETRY_BACKOFF_SECONDS * 2 ** (attempt - 1), A2A_MAX_BACKOFF_SECONDS))
                     continue
                 log_event(
-                    message=f"A2A skill call failed: {skill_id}",
+                    message=f"A2A skill call failed: server={url} skill={skill_id} category=non_retryable",
                     agent=None,
                     task="a2a_call",
+                    duration_ms=(time.monotonic() - started) * 1000,
                     status="error",
                     error=str(exc),
                     level=40,
                 )
                 return {"evidence_available": False, "result": None, "error": redact_message(str(exc))}
             else:
-                log_event(message=f"A2A skill call succeeded: {skill_id}", task="a2a_call", status="completed")
+                log_event(
+                    message=f"A2A skill call succeeded: server={url} skill={skill_id} attempt={attempt}/{A2A_MAX_ATTEMPTS}",
+                    task="a2a_call",
+                    duration_ms=(time.monotonic() - started) * 1000,
+                    status="completed",
+                )
                 return {"evidence_available": True, "result": data, "error": None}
 
         return {"evidence_available": False, "result": None, "error": redact_message(str(last_error))}

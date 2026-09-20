@@ -64,6 +64,14 @@ Per the master file: **"No autonomous financial or production actions."** **Met*
 - One commit, following this session's established convention. **Done** (see `test.md`/commit history).
 - Phase 29 not started. **Confirmed.**
 
+## Final Validation Follow-up — Status
+
+- Live Docker validation of the full stack (health, authN/authZ, security headers, investigation, A2A failure isolation, secret absence, teardown). **Done** — see `test.md` for the LIVE VALIDATED / LOCALLY VALIDATED / IMPLEMENTED BUT NOT LIVE VALIDATED / BLOCKED BY ENVIRONMENT / NOT IMPLEMENTED classification.
+- A2A retry classification: connection-refused was wrongly non-retryable (SDK wraps the transport error and the classifier ignored `__cause__`). Fixed in `app/a2a/client.py`; 3 regression tests added. **Done; locally validated and subsequently live validated** in a rebuilt Docker stack during the Phase 29 final validation.
+- Final full regression: **898 passed, 0 failed.** **Done.**
+- Live-LLM path and any real external MCP/FinOps endpoint: **not validated** (no API key, no such server exist). Not fabricated.
+- Host disk headroom (~3.4 GB free, 85 % used) recorded as an environment constraint, not an application defect.
+
 ## Human Approval Points
 
 The user's explicit statement - *"I approve V1 and authorize implementation of Phases 27-29"* - together with the user's explicit resolution of this phase's scope conflict in favor of the master's literal A2A requirement, is the human approval this entire phase rests on.

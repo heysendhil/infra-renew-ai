@@ -41,7 +41,17 @@ MCP_CALL_TIMEOUT_SECONDS = 15
 # condition) or a tool-level error the real server itself reported (a
 # deterministic result that a retry cannot change).
 MCP_MAX_ATTEMPTS = 3
+# Exponential backoff (base * 2**(attempt-1)), capped so a retry can
+# never sleep unboundedly; total worst-case sleep at the defaults is
+# 0.2 + 0.4 = 0.6s across 3 attempts.
 MCP_RETRY_BACKOFF_SECONDS = 0.2
+MCP_MAX_BACKOFF_SECONDS = 2.0
+# Bound on the total size of one tool result's text content - a
+# malicious or buggy server cannot make this process buffer/parse an
+# unbounded payload. Exceeding it is a deterministic, non-retryable
+# failure that fails closed.
+MCP_MAX_RESPONSE_BYTES = 1_000_000
+MCP_SERVER_ID = "storage-platform-demo"
 _RETRYABLE_EXCEPTION_TYPES = (OSError, TimeoutError, anyio.BrokenResourceError)
 
 
@@ -69,6 +79,9 @@ def _parse_tool_result_content(content: list) -> Any:
     two - `None` for the dict-returning tool, populated for the
     list-returning one - so this reconstructs the real result directly
     and uniformly from `content` instead of relying on it)."""
+    total_bytes = sum(len(item.text.encode("utf-8")) for item in content if hasattr(item, "text"))
+    if total_bytes > MCP_MAX_RESPONSE_BYTES:
+        raise ValueError(f"MCP response exceeds the {MCP_MAX_RESPONSE_BYTES}-byte limit")
     parsed = [json.loads(item.text) if hasattr(item, "text") else item for item in content]
     if len(parsed) == 1:
         return parsed[0]
@@ -96,6 +109,37 @@ async def _call_tool_async(server_params: dict[str, Any], tool_name: str, argume
             return _parse_tool_result_content(result.content)
 
 
+def _error_category(exc: BaseException) -> str:
+    """A coarse, safe category for audit logs and dashboards - never the
+    raw exception text, which may contain infrastructure detail."""
+    if isinstance(exc, DisallowedToolError):
+        return "policy_denied"
+    if _is_retryable(exc):
+        return "timeout_or_transport"
+    if isinstance(exc, (ValueError, json.JSONDecodeError)):
+        return "invalid_response"
+    return "tool_error"
+
+
+def _audit(tool_name: str, outcome: str, started: float, *, attempt: int, error: BaseException | None = None) -> None:
+    """One structured audit line per attempt outcome (Phase 21's
+    log_event): server id, tool id, outcome, attempt, duration, and a
+    coarse error category - never credentials (log_event redacts) and
+    never a raw exception message beyond the redacted `error` field."""
+    category = _error_category(error) if error is not None else None
+    log_event(
+        message=(
+            f"MCP tool call {outcome}: server={MCP_SERVER_ID} tool={tool_name} "
+            f"attempt={attempt}/{MCP_MAX_ATTEMPTS}" + (f" category={category}" if category else "")
+        ),
+        task="mcp_call",
+        duration_ms=(time.monotonic() - started) * 1000,
+        status={"succeeded": "completed", "retrying": "retrying"}.get(outcome, "error"),
+        error=str(error) if error is not None else None,
+        level=20 if outcome == "succeeded" else (30 if outcome == "retrying" else 40),
+    )
+
+
 def query_storage_platform(tool_name: str, **arguments: Any) -> dict:
     """Genuinely calls the real local storage-platform MCP server's
     `tool_name` tool with `arguments`, real JSON-RPC over a real stdio
@@ -112,7 +156,9 @@ def query_storage_platform(tool_name: str, **arguments: Any) -> dict:
     Always returns `{"evidence_available": bool, "result": <real data> |
     None, "error": <str> | None}` — a fixed, uniform envelope regardless
     of whether the underlying MCP tool returns a dict or a list, so
-    callers never need to guess the shape. `error`, when present, is
+    callers never need to guess the shape. (A `DisallowedToolError` for a
+    name outside the allowlist is raised before any subprocess starts; a
+    policy violation by the *live server* fails closed instead.) `error`, when present, is
     passed through `redact_message()` before being returned — never only
     before being logged — since a caller may surface this string
     further (e.g. in an agent's evidence output), not only write it to
@@ -122,37 +168,32 @@ def query_storage_platform(tool_name: str, **arguments: Any) -> dict:
     with traced_span(f"mcp.call_tool.{tool_name}", attributes={"mcp.tool_name": tool_name}):
         last_error: Exception | None = None
         for attempt in range(1, MCP_MAX_ATTEMPTS + 1):
+            started = time.monotonic()
             try:
                 data = asyncio.run(_call_tool_async(storage_platform_server_params(), tool_name, dict(arguments)))
-            except DisallowedToolError:
-                raise
+            except DisallowedToolError as exc:
+                # Raised from inside the call only when the LIVE server's
+                # own behavior violates policy (it dropped the tool, or
+                # declares readOnlyHint=False) - a runtime condition an
+                # external server controls, not a programming error (the
+                # up-front check above still raises for that). It must
+                # fail closed, never crash the caller's investigation, and
+                # is never retried.
+                _audit(tool_name, "failed", started, attempt=attempt, error=exc)
+                return {"evidence_available": False, "result": None, "error": redact_message(str(exc))}
             except Exception as exc:  # noqa: BLE001 - genuinely any transport/tool failure is possible here
                 if _is_retryable(exc):
                     last_error = exc
                     is_final_attempt = attempt == MCP_MAX_ATTEMPTS
-                    log_event(
-                        message=f"MCP tool call transient failure: {tool_name} (attempt {attempt}/{MCP_MAX_ATTEMPTS})",
-                        agent=None,
-                        task="mcp_call",
-                        status="error" if is_final_attempt else "retrying",
-                        error=str(exc),
-                        level=40 if is_final_attempt else 30,
-                    )
+                    _audit(tool_name, "failed" if is_final_attempt else "retrying", started, attempt=attempt, error=exc)
                     if is_final_attempt:
                         break
-                    time.sleep(MCP_RETRY_BACKOFF_SECONDS * attempt)
+                    time.sleep(min(MCP_RETRY_BACKOFF_SECONDS * 2 ** (attempt - 1), MCP_MAX_BACKOFF_SECONDS))
                     continue
-                log_event(
-                    message=f"MCP tool call failed: {tool_name}",
-                    agent=None,
-                    task="mcp_call",
-                    status="error",
-                    error=str(exc),
-                    level=40,
-                )
+                _audit(tool_name, "failed", started, attempt=attempt, error=exc)
                 return {"evidence_available": False, "result": None, "error": redact_message(str(exc))}
             else:
-                log_event(message=f"MCP tool call succeeded: {tool_name}", task="mcp_call", status="completed")
+                _audit(tool_name, "succeeded", started, attempt=attempt)
                 return {"evidence_available": True, "result": data, "error": None}
 
         return {"evidence_available": False, "result": None, "error": redact_message(str(last_error))}

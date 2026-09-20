@@ -115,6 +115,40 @@ Same pre-existing CrewAI/litellm deprecation warnings as Phases 6–27, plus the
 - Real Docker build/run validation, not only static inspection: **met.**
 - Live-LLM path honestly disclosed as untested, never fabricated: **met.**
 
+## Final Validation Follow-up (Integration Hardening Round) — Exact Evidence
+
+Full detail: `docs/PHASE_28_FINAL_EVALUATION.md`. Numbers below were produced by commands actually run in this round.
+
+- Full backend regression, before the classification fix: **895 passed, 0 failed**, exit code 0, 211 s.
+- `pytest -m a2a` after the fix: **70 passed**.
+- Full backend regression, final: **898 passed, 0 failed**, 240 s (895 + 3 new A2A regression tests).
+- Live Docker stack (backend, frontend, postgres, chromadb): all four healthy.
+
+### Real defect found and fixed: connection-refused was classified `non_retryable`
+
+Live failure injection logged a refused connection to the A2A server as `category=non_retryable` after one 7 ms attempt instead of `category=timeout_or_transport` after three attempts. Cause: `a2a-sdk` wraps the `httpx.ConnectError` in `A2AClientHTTPError(503)` (original error as `__cause__`), and `_is_retryable()` never inspected `__cause__`. This contradicted the module's own documented policy (transport failures retried; HTTP-level auth rejections fail closed) and the Phase 27 MCP taxonomy, so it was fixed, not documented away. `_is_retryable()` now also checks `__cause__` for `httpx.TransportError`/`TimeoutError` (deliberately not `HTTPError`, so a wrapped 401/403 `HTTPStatusError` stays non-retryable) and treats `A2AClientTimeoutError` as retryable. Three regression tests were added to `tests/test_integration_hardening.py` (real-SDK refused port retried 3x with `timeout_or_transport`; wrapped 403 not retried; `A2AClientTimeoutError` retried). The pre-existing tests missed it because they injected bare exceptions, never the SDK's real wrapping.
+
+### Validation classification
+
+| Item | Classification | Evidence |
+| --- | --- | --- |
+| Service health (backend, frontend, postgres, chromadb) | LIVE VALIDATED | `docker compose ps`, `/health` 200, frontend 200 |
+| AuthN: missing / malformed / invalid token -> 401 | LIVE VALIDATED | curl against the running stack |
+| AuthZ: viewer investigate -> 403, engineer approve -> 403, engineer investigate allowed | LIVE VALIDATED | curl against the running stack |
+| Security headers (nosniff, DENY, no-referrer, permissions-policy) | LIVE VALIDATED | `curl -I` |
+| Seeded-asset investigation: completed, `human_approval_required = True`, MCP evidence, A2A FinOps advisory, predictive output | LIVE VALIDATED | real investigation in the container |
+| A2A failure isolation (servers killed): investigation completes, `finops_advisory_available = False`, approval still required, DB 40/37/33 unchanged, health 200 | LIVE VALIDATED | servers SIGKILLed in the container |
+| Test tokens absent from backend/frontend logs, image env, image history | LIVE VALIDATED | log grep + `docker image inspect`/`history` |
+| Stack teardown; no containers running | LIVE VALIDATED | `docker compose down -v`; `docker ps` empty |
+| Connection-refused classified `timeout_or_transport` and retried 3x | LIVE VALIDATED | pytest (real SDK, real refused port) **and** re-observed live in a rebuilt Docker container during the Phase 29 final validation: 3 events, all `timeout_or_transport`; real 401/403 responses -> 1 event, `non_retryable` |
+| Wrapped 401/403 not retried; timeout retried | LIVE VALIDATED | pytest, and live in the Phase 29 Docker run (real HTTP 401 and 403 responses; a real never-answering server) |
+| Full regression 898 passed | LOCALLY VALIDATED | pytest |
+| Real two-hop A2A chain, allowlist/denylist, prompt-injection inertness, byte-identical cost figures | LOCALLY VALIDATED | pytest against real local A2A servers |
+| Live-LLM consumption of the A2A/MCP tools during a real `crew.kickoff()` | IMPLEMENTED BUT NOT LIVE VALIDATED | structurally wired; no `OPENAI_API_KEY` exists |
+| Real external MCP server / real FinOps or cloud-provider A2A endpoint | BLOCKED BY ENVIRONMENT | no such server or credentials exist; only the project's own local servers were used |
+| Host disk headroom (~3.4 GB free, 85 % used) | BLOCKED BY ENVIRONMENT | host capacity constraint on the dev machine; not an application defect. It corrupted Docker's content store once and was recovered by pruning this session's own artifacts and restarting Colima |
+| Autonomous financial or production actions by the advisory | NOT IMPLEMENTED (by design) | prohibited by the master file; enforced at three layers |
+
 ## Approval Gate
 
 Phase 28 is implemented and tested to the full extent possible without a live LLM API key or a real external FinOps/cloud-provider credential — the same honest boundary every phase since 17 has drawn. Five real bugs were found and fixed: three in this phase's own new code (an async/sync event-loop conflict, a missing production server-lifecycle, a Dockerfile COPY-ordering gap), and two pre-existing gaps inherited from earlier phases that this phase's own full regression run and documentation work uncovered (a Phase-27 secret-scanner allowlist gap; a Phase-22/27 marker-registration bug) — the same rigor this session has applied since Phase 24's Docker validation. Phase 29 is explicitly **not started**.

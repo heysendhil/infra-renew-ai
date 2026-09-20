@@ -93,6 +93,12 @@ This is a genuine, real, two-hop protocol chain - not a single call relabeled. `
 2. A denylist pattern matching financial/production-mutating verbs (`purchase`, `charge`, `invoice`, `pay`, `transfer`, `approve`, `execute`, `deploy`, `provision`, `terminate`, `migrate`, `resize`, `scale`, and Phase 27's own infrastructure-mutation verbs) - independent of the allowlist, defense in depth.
 3. Structurally: the advisory is surfaced only as additional `evidence`/`finops_advisory` fields on `RenewalRecommendationTool`'s output - it can never change a `total_cost` figure (`CostOptimizationTool`'s own arithmetic, Phase 13, untouched) or `recommended_next_action`/`selected_option` (both hard, code-enforced invariants, unchanged since Phase 13/14) - proven directly by a dedicated test that the deterministic cost figures are byte-for-byte identical whether or not the advisory is available (see `test.md`).
 
+## Integration-Boundary Hardening and Retry Classification (Final Validation Follow-up)
+
+A hardening round added bounded exponential backoff, a response-size cap, and structured audit metadata (server, skill, attempt, duration, error category) to the A2A and MCP clients, plus `tests/test_integration_hardening.py`. Live failure injection (A2A servers killed in the running container) confirmed the intended isolation: the investigation still completes, `finops_advisory_available` becomes `False`, human approval stays required, and the database is untouched.
+
+The same run exposed a classification defect. `a2a-sdk` wraps a network failure (connection refused, DNS, read timeout) as `A2AClientHTTPError(503)` with the original `httpx.TransportError` as `__cause__`, while a genuine HTTP 401/403 is the same wrapper with an `httpx.HTTPStatusError` cause. The wrapper alone cannot tell them apart, so the retry classifier must inspect the cause: transport failures are transient (retried, audited as `category=timeout_or_transport`), status rejections are deterministic (fail closed after one attempt). This is the intended taxonomy and matches Phase 27's MCP client; the code had not implemented it and was corrected. See `test.md` and `docs/PHASE_28_FINAL_EVALUATION.md`.
+
 ## Consistency With Existing Architecture Documentation
 
 No conflict with `docs/architecture.md`, `docs/security-architecture.md`, or `docs/human-in-the-loop.md` - the new capability adds only additional, advisory evidence, never a new path to an executed action, exactly like Phase 27. `docs/agents.md`'s Cost Optimization Agent row has been updated to reflect the new tool.
