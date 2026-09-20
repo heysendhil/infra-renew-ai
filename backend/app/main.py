@@ -2,6 +2,7 @@ import os
 
 from fastapi import FastAPI
 
+from app.a2a.lifecycle import ensure_a2a_servers_running
 from app.api.assets import router as assets_router
 from app.api.contracts import router as contracts_router
 from app.api.dashboard import router as dashboard_router
@@ -19,6 +20,21 @@ settings = get_settings()
 
 configure_logging()
 configure_tracing()
+
+# Phase 28: starts the two real, local A2A demo servers (FinOps Agent,
+# Cloud Optimization Agent) this application's own Cost Optimization
+# Agent/RenewalRecommendationTool calls into - unlike Phase 27's MCP
+# server (spawned fresh per call), these are long-lived HTTP servers
+# that must be running before the first real request reaches them, or
+# every request would genuinely, correctly fail closed
+# (evidence_available: False) rather than ever showing a real
+# advisory. Idempotent and safe under `pytest` too - every test file
+# that imports this module either finds the ports already running
+# (started by an earlier import, or by tests/conftest.py's own
+# session-scoped fixture, which calls this exact same function) or
+# starts them itself; never double-started, per
+# `ensure_a2a_servers_running()`'s own port check.
+ensure_a2a_servers_running()
 
 # Phase 24, Task 24.3: no Alembic/migration tool is an authorized V1
 # technology, and no seed/migration step exists elsewhere - a fresh

@@ -39,6 +39,7 @@ from app.tools.asset_inventory_tool import AssetInventoryTool
 from app.tools.capacity_tool import CapacityTool
 from app.tools.contract_tool import ContractTool
 from app.tools.cost_optimization_tool import CostOptimizationTool
+from app.tools.finops_advisory_tool import FinOpsAdvisoryTool
 from app.tools.rag_tool import RAGTool
 from app.tools.risk_assessment_tool import RiskAssessmentTool
 from app.tools.vendor_tool import VendorTool
@@ -97,6 +98,7 @@ class RenewalRecommendationTool(BaseTool):
     _rag_tool: RAGTool = PrivateAttr()
     _risk_tool: RiskAssessmentTool = PrivateAttr()
     _cost_tool: CostOptimizationTool = PrivateAttr()
+    _finops_advisory_tool: FinOpsAdvisoryTool = PrivateAttr()
 
     def __init__(
         self,
@@ -104,6 +106,7 @@ class RenewalRecommendationTool(BaseTool):
         rag_tool: RAGTool | None = None,
         risk_tool: RiskAssessmentTool | None = None,
         cost_tool: CostOptimizationTool | None = None,
+        finops_advisory_tool: FinOpsAdvisoryTool | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -117,6 +120,9 @@ class RenewalRecommendationTool(BaseTool):
             session_factory=session_factory, rag_tool=self._rag_tool
         )
         self._cost_tool = cost_tool if cost_tool is not None else CostOptimizationTool(session_factory=session_factory)
+        self._finops_advisory_tool = (
+            finops_advisory_tool if finops_advisory_tool is not None else FinOpsAdvisoryTool()
+        )
 
     def build_recommendation(
         self,
@@ -193,6 +199,18 @@ class RenewalRecommendationTool(BaseTool):
         for option in cost["options"].values():
             assumptions.extend(option["assumptions"])
 
+        # Phase 28: a real, read-only A2A call to an external (in this
+        # project, simulated) FinOps Agent, which itself calls a Cloud
+        # Optimization Agent one hop further - the master file's own
+        # "InfraRenew Agent -> A2A -> FinOps Agent -> Cloud Optimization
+        # Agent" example. Advisory-only evidence: it is added to
+        # `evidence` below, never to `cost_analysis` or
+        # `recommended_next_action` - it can never change a total_cost
+        # figure or select an option, per Phase 28's own "no autonomous
+        # financial or production actions" constraint.
+        finops_advisory = self._finops_advisory_tool._run(asset_category=asset["category"])
+        evidence["finops_advisory_available"] = finops_advisory["evidence_available"]
+
         return {
             "asset_id": str(asset_id),
             "found": True,
@@ -203,6 +221,7 @@ class RenewalRecommendationTool(BaseTool):
             "evidence": evidence,
             "options": list(OPTION_NAMES),
             "cost_analysis": cost["options"],
+            "finops_advisory": finops_advisory,
             "assumptions": assumptions,
             "recommended_next_action": None,  # never invented here - only real Agent reasoning may propose one
             "human_approval_required": True,  # hard invariant - never overridden

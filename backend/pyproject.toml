@@ -15,6 +15,7 @@ dependencies = [
     "opentelemetry-api",
     "opentelemetry-sdk",
     "openai",
+    "a2a-sdk~=0.3.10",
 ]
 
 [project.optional-dependencies]
@@ -37,4 +38,5 @@ markers = [
     "live_llm: tests that genuinely attempt a live LLM call (crew.kickoff()), regardless of outcome - see the LLM Validation Rule in docs/phases/phase-22-evaluation-framework/understanding.md",
     "security: adversarial/safety/authorization-boundary tests",
     "mcp: tests that genuinely start a real local MCP server subprocess and connect to it (Phase 27) - offline/deterministic, no live LLM or real external cloud credentials needed",
+    "a2a: tests that genuinely start real local A2A HTTP server subprocesses (FinOps Agent, Cloud Optimization Agent) and connect to them (Phase 28) - offline/deterministic, no live LLM or real external cloud credentials needed",
 ]

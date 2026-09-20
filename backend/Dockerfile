@@ -35,6 +35,11 @@ RUN pip install --no-cache-dir .
 # top-level directory exists alongside app/ at install time - a real
 # failure found and fixed via an actual `docker build` of this image.
 COPY mcp_servers ./mcp_servers
+# Phase 28: app/a2a/config.py resolves the two real, local A2A server
+# scripts the same way - relative to this image's own /app root,
+# copied in after pip install for the identical reason as mcp_servers/
+# above.
+COPY a2a_servers ./a2a_servers
 
 # No credential/secret is ever baked into the image - DATABASE_URL,
 # CHROMA_HOST/CHROMA_PORT, OPENAI_API_KEY, CREATE_TABLES_ON_STARTUP

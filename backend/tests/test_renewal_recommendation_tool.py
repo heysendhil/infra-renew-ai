@@ -4,14 +4,6 @@ Combines Asset/Contract/Capacity/Vendor/RAG/Risk/Cost evidence for one
 asset. DB-backed factors use the shared `db_session` fixture; the RAG/
 Risk policy evidence uses a real ChromaDB EphemeralClient populated
 from the actual knowledge/ documents - genuine retrieval, not mocked,
-
-# Phase 22, Task 22.1: module-level test-category marker(s), one of
-# unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
-# pyproject.toml's [tool.pytest.ini_options] markers list and
-# docs/phases/phase-22-evaluation-framework/understanding.md for what
-# each category means and why this file was classified this way).
-pytestmark = [pytest.mark.integration, pytest.mark.mcp]
-
 same as Phases 11-12.
 """
 
@@ -27,6 +19,23 @@ from app.rag.document_loader import DEFAULT_KNOWLEDGE_DIR
 from app.rag.ingestion import ingest_knowledge_directory
 from app.tools.rag_tool import RAGTool
 from app.tools.renewal_recommendation_tool import RenewalRecommendationTool
+
+# Phase 22, Task 22.1: module-level test-category marker(s), one of
+# unit/integration/agent/crew/flow/api/e2e/live_llm/security (see
+# pyproject.toml's [tool.pytest.ini_options] markers list and
+# docs/phases/phase-22-evaluation-framework/understanding.md for what
+# each category means and why this file was classified this way).
+#
+# Phase 28 validation pass: this assignment had been accidentally left
+# inside the module docstring above since it was first added (Phase
+# 22/27) - a real, silent bug found while gathering exact marker-based
+# test counts for this phase's own documentation. It never affected
+# pass/fail correctness (no test in this project's default suite run
+# filters by marker), only marker-based selection/reporting (e.g. `-m
+# mcp`, `-m a2a`) for this one file, which silently selected 0 of its
+# tests despite the marker "being there" in the source. Fixed by moving
+# it out of the docstring into real code.
+pytestmark = [pytest.mark.integration, pytest.mark.mcp, pytest.mark.a2a]
 
 REFERENCE_DATE = date(2026, 1, 1)
 
@@ -218,6 +227,55 @@ def test_conflicting_evidence_detected_from_an_external_source_alone(
 
     assert result["evidence"]["conflicting_evidence_detected"] is True
     assert result["risk"]["capacity"]["external_conflict_detected"] is True
+
+
+# --- Phase 28: FinOps advisory (A2A) -----------------------------------
+
+
+def test_finops_advisory_available_for_a_recognized_category(
+    tool: RenewalRecommendationTool, db_session: Session
+):
+    # storage_array is make_asset()'s default category, and is a real,
+    # recognized category on the real, local Cloud Optimization Agent
+    # server - reached via a real, two-hop A2A chain through the real
+    # FinOps Agent server, never mocked.
+    asset = make_asset()
+    seed(db_session, asset)
+
+    result = tool.build_recommendation(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    assert result["evidence"]["finops_advisory_available"] is True
+    assert result["finops_advisory"]["evidence_available"] is True
+    assert result["finops_advisory"]["cloud_optimization"]["found"] is True
+
+
+def test_finops_advisory_unavailable_never_changes_the_deterministic_cost_figures(
+    tool: RenewalRecommendationTool, db_session: Session, monkeypatch
+):
+    # Per Phase 28's own "no autonomous financial or production
+    # actions" constraint: whether or not the advisory is available,
+    # the deterministic cost engine's own total_cost figures
+    # (CostOptimizationTool, Phase 13) are byte-for-byte identical, and
+    # recommended_next_action/selected_option remain untouched -
+    # proving the advisory is genuinely additive evidence, never an
+    # input to the arithmetic or the (never-automated) decision.
+    monkeypatch.setattr(
+        "app.tools.finops_advisory_tool.query_finops_advisory",
+        lambda **kw: {"evidence_available": False, "result": None, "error": "simulated: A2A servers down"},
+    )
+    asset = make_asset()
+    seed(db_session, asset)
+
+    with_advisory_down = tool.build_recommendation(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    monkeypatch.undo()
+    with_advisory_up = tool.build_recommendation(db_session, asset.id, reference_date=REFERENCE_DATE)
+
+    assert with_advisory_down["evidence"]["finops_advisory_available"] is False
+    assert with_advisory_up["evidence"]["finops_advisory_available"] is True
+    assert with_advisory_down["cost_analysis"] == with_advisory_up["cost_analysis"]
+    assert with_advisory_down["recommended_next_action"] is None
+    assert with_advisory_up["recommended_next_action"] is None
 
 
 def test_assumptions_aggregate_cost_option_assumptions(tool: RenewalRecommendationTool, db_session: Session):

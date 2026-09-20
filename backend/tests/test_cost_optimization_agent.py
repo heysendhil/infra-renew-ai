@@ -18,6 +18,7 @@ from app.agents.cost_optimization_agent import (
     build_cost_optimization_task,
 )
 from app.tools.cost_optimization_tool import CostOptimizationTool
+from app.tools.finops_advisory_tool import FinOpsAdvisoryTool
 
 import pytest
 
@@ -49,8 +50,12 @@ def test_role_matches_docs_agents_md_catalog_entry():
 def test_agent_is_wired_to_a_real_cost_optimization_tool():
     agent = build_cost_optimization_agent()
 
-    assert len(agent.tools) == 1
+    # Phase 28: the Cost Optimization Agent also carries a real,
+    # additional FinOpsAdvisoryTool (A2A) - CostOptimizationTool
+    # remains its first, primary tool, unchanged.
+    assert len(agent.tools) == 2
     assert isinstance(agent.tools[0], CostOptimizationTool)
+    assert isinstance(agent.tools[1], FinOpsAdvisoryTool)
 
 
 def test_task_bound_to_agent_with_structured_output():

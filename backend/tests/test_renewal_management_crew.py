@@ -121,12 +121,15 @@ def test_crew_construction_does_not_require_an_llm_api_key(monkeypatch):
     assert len(crew.agents) == 10
 
 
-def test_all_ten_agents_have_at_least_one_tool_and_only_capacity_has_two():
+def test_all_ten_agents_have_at_least_one_tool_and_only_capacity_and_cost_have_two():
     # Phase 27: the Capacity Agent gained a real, additional
-    # ExternalStoragePlatformTool (MCP) alongside CapacityTool - every
-    # other agent's tool count is unchanged.
+    # ExternalStoragePlatformTool (MCP) alongside CapacityTool. Phase
+    # 28: the Cost Analyst gained a real, additional FinOpsAdvisoryTool
+    # (A2A) alongside CostOptimizationTool. Every other agent's tool
+    # count is unchanged.
     crew = build_renewal_management_crew(rag_tool=_empty_rag_tool())
 
+    two_tool_roles = {"Capacity Analyst", "Cost Analyst"}
     for agent in crew.agents:
-        expected = 2 if agent.role == "Capacity Analyst" else 1
+        expected = 2 if agent.role in two_tool_roles else 1
         assert len(agent.tools) == expected, agent.role

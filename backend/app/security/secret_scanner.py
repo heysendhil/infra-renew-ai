@@ -54,6 +54,22 @@ ALLOWLISTED_FILES: dict[str, str] = {
         "prove SECRET_VALUE_PATTERN actually catches them - never a "
         "real or functional credential."
     ),
+    "backend/tests/test_mcp_client.py": (
+        "Phase 27's hardening-pass redaction test "
+        "(test_query_storage_platform_redacts_a_secret_shaped_error_"
+        "before_returning_it) constructs a literal, synthetic "
+        "OpenAI-style-key-shaped string to prove query_storage_"
+        "platform()'s error field is genuinely redacted before being "
+        "returned to a caller - never a real or functional credential."
+    ),
+    "backend/tests/test_a2a_client.py": (
+        "Phase 28's identical redaction test "
+        "(test_call_a2a_skill_redacts_a_secret_shaped_error_before_"
+        "returning_it) constructs the same literal, synthetic "
+        "OpenAI-style-key-shaped string to prove call_a2a_skill()'s "
+        "error field is genuinely redacted before being returned to a "
+        "caller - never a real or functional credential."
+    ),
     "backend/tests/test_secret_scanning.py": (
         "Task 23.5's own positive-control tests construct literal, "
         "synthetic secret-shaped strings (an OpenAI-style key, an AWS "
