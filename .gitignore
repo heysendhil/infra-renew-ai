@@ -38,6 +38,7 @@ docker/**/*.env
 .vscode/
 .idea/
 *.swp
+~$*
 
 # Logs
 *.log

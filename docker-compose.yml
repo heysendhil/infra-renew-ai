@@ -16,8 +16,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-infrarenew}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Host port 5433 (host port 5432 is taken by another project's
+    # PostgreSQL); the backend still connects to postgres:5432 on the
+    # compose network, so DATABASE_URL is unchanged.
     ports:
-      - "5432:5432"
+      - "5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-infrarenew}"]
       interval: 5s
@@ -169,5 +172,11 @@ services:
       # form, same fail-closed reasoning as the backend service's own
       # token variables.
       AUTH_TOKEN_APPROVER:
+    # Host port 2000 (host port 3000 is taken by another application on
+    # the development machine); the container itself still listens on
+    # 3000, so the image's HEALTHCHECK is unchanged. Host port 80 serves
+    # the same app at http://infrarenew.ai once that name is mapped to
+    # 127.0.0.1 in /etc/hosts (local development alias only).
     ports:
-      - "3000:3000"
+      - "2000:3000"
+      - "80:3000"

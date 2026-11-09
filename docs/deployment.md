@@ -24,7 +24,7 @@ This starts, in order (via `depends_on: condition: service_healthy`):
 4. `frontend` (Next.js, reaching `backend` via the compose network's service-name DNS — `BACKEND_URL=http://backend:8000`).
 
 Once up:
-- Frontend: `http://localhost:3000`
+- Frontend: `http://localhost:2000` (host port 2000 maps to the container's port 3000)
 - Backend API docs: `http://localhost:8000/docs`
 - Backend health: `http://localhost:8000/health`
 
