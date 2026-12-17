@@ -79,15 +79,14 @@ ALLOWLISTED_FILES: dict[str, str] = {
         "file this scanner itself would otherwise scan."
     ),
     "docker-compose.yml": (
-        "Task 24.2's local-only Postgres service uses the same "
-        "throwaway, non-secret default already established by "
-        "app/config.py's pre-existing DATABASE_URL default "
-        "(postgres/postgres@localhost) - a real production deployment "
-        "must override POSTGRES_PASSWORD via its own untracked .env, "
-        "never this committed default."
+        "Task 24.2's local-only Postgres service reads "
+        "POSTGRES_PASSWORD from the untracked .env with no committed "
+        "default (compose fails fast if it is unset); the file only "
+        "names the variable, never a real credential."
     ),
     ".env.example": (
-        "Documents the same non-secret default named above, by design "
+        "Documents the POSTGRES_PASSWORD variable with a CHANGE_ME "
+        "placeholder only, by design "
         "(it is the template for the untracked .env a real deployment "
         "would fill in) - never a real credential, and the `.env.*` / "
         "`!.env.example` .gitignore rule already exists specifically "

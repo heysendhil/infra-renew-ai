@@ -1,0 +1,4 @@
+# Reviewed false positives (security audit, 2026-12-17).
+# A synthetic scenario key name in synthetic_data/scenarios.py that matches the generic-api-key rule; not a credential.
+f3e90bfada457c15b9f2ed8525c71fc1d6ab989b:backend/app/synthetic_data/scenarios.py:generic-api-key:613
+backend/app/synthetic_data/scenarios.py:generic-api-key:613
